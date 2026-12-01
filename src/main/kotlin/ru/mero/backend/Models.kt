@@ -1,0 +1,142 @@
+package ru.mero.backend
+
+import kotlinx.serialization.Serializable
+
+enum class UserRole { user, moderator, admin, superAdmin }
+enum class EventStatus { draft, active, cancelled, finished }
+enum class Gender { male, female, other, preferNotToSay }
+
+@Serializable
+data class UserDto(
+    val id: String,
+    val firstName: String,
+    val lastName: String,
+    val phone: String,
+    val email: String? = null,
+    val avatar: String = "user-male-circle--v2",
+    val city: String? = null,
+    val bio: String? = null,
+    val age: Int? = null,
+    val gender: Gender? = null,
+    val rating: Double = 0.0,
+    val meetings: Int = 0,
+    val friends: Int = 0,
+    val isVisible: Boolean = true,
+    val role: UserRole = UserRole.user,
+)
+
+@Serializable
+data class RegisterRequest(
+    val phone: String,
+    val password: String,
+    val firstName: String,
+    val lastName: String = "",
+    val city: String? = null,
+    val age: Int? = null,
+    val avatar: String = "user-male-circle--v2",
+)
+
+@Serializable
+data class LoginRequest(val phone: String, val password: String)
+
+@Serializable
+data class AuthResponse(val user: UserDto, val token: String, val expiresIn: Long)
+
+@Serializable
+data class UpdateUserRequest(
+    val firstName: String? = null,
+    val lastName: String? = null,
+    val email: String? = null,
+    val avatar: String? = null,
+    val city: String? = null,
+    val bio: String? = null,
+    val age: Int? = null,
+    val clearAge: Boolean = false,
+    val gender: Gender? = null,
+    val isVisible: Boolean? = null,
+)
+
+@Serializable
+data class EventRequest(
+    val title: String,
+    val description: String? = null,
+    val emoji: String = "event",
+    val tag: String = "Событие",
+    val lat: Double,
+    val lng: Double,
+    val address: String? = null,
+    val city: String,
+    val startAt: String,
+    val endAt: String? = null,
+    val isFree: Boolean = true,
+    val price: Double? = null,
+    val photoUrl: String? = null,
+    val status: EventStatus = EventStatus.active,
+    val isHot: Boolean = false,
+    val priority: Int = 0,
+    val maxParticipants: Int = 0,
+    val ageMin: Int = 0,
+)
+
+@Serializable
+data class EventDto(
+    val id: String,
+    val title: String,
+    val description: String?,
+    val emoji: String,
+    val tag: String,
+    val lat: Double,
+    val lng: Double,
+    val address: String?,
+    val city: String,
+    val startAt: String,
+    val endAt: String?,
+    val isFree: Boolean,
+    val price: Double?,
+    val photoUrl: String?,
+    val status: EventStatus,
+    val isHot: Boolean,
+    val priority: Int,
+    val maxParticipants: Int,
+    val currentParticipants: Int,
+    val ageMin: Int,
+    val createdByAdminId: String,
+    val createdAt: String,
+)
+
+@Serializable
+data class CreateChatRequest(val userId: String)
+
+@Serializable
+data class SendMessageRequest(val text: String)
+
+@Serializable
+data class MessageDto(
+    val id: String,
+    val chatId: String,
+    val senderId: String,
+    val text: String,
+    val createdAt: String,
+)
+
+@Serializable
+data class ChatDto(
+    val id: String,
+    val user: UserDto,
+    val lastMessage: MessageDto?,
+    val unread: Int,
+    val createdAt: String,
+)
+
+@Serializable
+data class NotificationDto(
+    val id: String,
+    val title: String,
+    val body: String,
+    val eventId: String? = null,
+    val isRead: Boolean,
+    val createdAt: String,
+)
+
+@Serializable
+data class ErrorResponse(val error: String, val message: String = error)

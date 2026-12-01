@@ -1,0 +1,185 @@
+package ru.mero.backend
+
+import io.ktor.http.HttpStatusCode
+import io.ktor.server.application.ApplicationCall
+import io.ktor.server.auth.authenticate
+import io.ktor.server.auth.jwt.JWTPrincipal
+import io.ktor.server.auth.principal
+import io.ktor.server.request.receive
+import io.ktor.server.response.respond
+import io.ktor.server.routing.Route
+import io.ktor.server.routing.delete
+import io.ktor.server.routing.get
+import io.ktor.server.routing.post
+import io.ktor.server.routing.put
+import io.ktor.server.routing.route
+
+fun Route.apiRoutes(
+    authService: AuthService,
+    jwtService: JwtService,
+    userService: UserService,
+    eventService: EventService,
+    chatService: ChatService,
+    notificationService: NotificationService,
+) {
+    route("/api/v1") {
+        route("/auth") {
+            post("/register") {
+                val user = authService.register(call.receive())
+                call.respond(HttpStatusCode.Created, jwtService.issue(user))
+            }
+            post("/login") {
+                val user = authService.login(call.receive())
+                call.respond(jwtService.issue(user))
+            }
+        }
+        authenticate("auth-jwt") {
+            post("/auth/logout") {
+                jwtService.currentUser(call.principal())
+                jwtService.logout(call.principal())
+                call.respond(HttpStatusCode.NoContent)
+            }
+            get("/users/me") { call.respond(jwtService.currentUser(call.principal())) }
+            put("/users/me") {
+                val user = jwtService.currentUser(call.principal())
+                call.respond(userService.update(parseUuid(user.id), call.receive()))
+            }
+            put("/users/{id}") {
+                val current = jwtService.currentUser(call.principal())
+                val id = parseUuid(call.parameters["id"]!!)
+                if (current.id != id.toString() && !current.isAdministrator()) forbidden()
+                call.respond(userService.update(id, call.receive()))
+            }
+            get("/users/me/events") {
+                val user = jwtService.currentUser(call.principal())
+                call.respond(eventService.forUser(parseUuid(user.id)))
+            }
+            get("/admin/users") {
+                jwtService.currentUser(call.principal()).requireAdmin()
+                call.respond(userService.getAll())
+            }
+            eventRoutes(eventService, jwtService)
+            chatRoutes(chatService, jwtService)
+            notificationRoutes(notificationService, jwtService)
+        }
+    }
+}
+
+private fun Route.eventRoutes(service: EventService, jwtService: JwtService) {
+    route("/events") {
+        get {
+            jwtService.currentUser(call.principal())
+            val query = EventQuery(
+                city = call.queryParameters["city"],
+                tag = call.queryParameters["tag"],
+                query = call.queryParameters["q"],
+                isFree = call.booleanQueryParameter("isFree"),
+                hot = call.booleanQueryParameter("hot") ?: false,
+                includePast = call.booleanQueryParameter("includePast") ?: false,
+                lat = call.doubleQueryParameter("lat"),
+                lng = call.doubleQueryParameter("lng"),
+                radiusKm = call.doubleQueryParameter("radiusKm"),
+                limit = call.intQueryParameter("limit") ?: 50,
+                offset = call.intQueryParameter("offset") ?: 0,
+            )
+            call.respond(service.list(query))
+        }
+        post {
+            val admin = jwtService.currentUser(call.principal()).requireAdmin()
+            call.respond(HttpStatusCode.Created, service.create(parseUuid(admin.id), call.receive()))
+        }
+        get("/{id}") {
+            jwtService.currentUser(call.principal())
+            call.respond(service.getById(parseUuid(call.parameters["id"]!!)))
+        }
+        put("/{id}") {
+            jwtService.currentUser(call.principal()).requireAdmin()
+            call.respond(service.update(parseUuid(call.parameters["id"]!!), call.receive()))
+        }
+        delete("/{id}") {
+            jwtService.currentUser(call.principal()).requireAdmin()
+            service.delete(parseUuid(call.parameters["id"]!!))
+            call.respond(HttpStatusCode.NoContent)
+        }
+        post("/{id}/join") {
+            val user = jwtService.currentUser(call.principal())
+            call.respond(service.join(parseUuid(call.parameters["id"]!!), parseUuid(user.id)))
+        }
+        delete("/{id}/join") {
+            val user = jwtService.currentUser(call.principal())
+            service.leave(parseUuid(call.parameters["id"]!!), parseUuid(user.id))
+            call.respond(HttpStatusCode.NoContent)
+        }
+    }
+}
+
+private fun Route.chatRoutes(service: ChatService, jwtService: JwtService) {
+    route("/chats") {
+        get {
+            val user = jwtService.currentUser(call.principal())
+            call.respond(service.list(parseUuid(user.id)))
+        }
+        post {
+            val user = jwtService.currentUser(call.principal())
+            val request = call.receive<CreateChatRequest>()
+            call.respond(
+                HttpStatusCode.Created,
+                service.createDirect(parseUuid(user.id), parseUuid(request.userId, "userId")),
+            )
+        }
+        get("/{id}/messages") {
+            val user = jwtService.currentUser(call.principal())
+            call.respond(service.messages(parseUuid(call.parameters["id"]!!), parseUuid(user.id)))
+        }
+        post("/{id}/messages") {
+            val user = jwtService.currentUser(call.principal())
+            val request = call.receive<SendMessageRequest>()
+            call.respond(
+                HttpStatusCode.Created,
+                service.send(parseUuid(call.parameters["id"]!!), parseUuid(user.id), request.text),
+            )
+        }
+    }
+}
+
+private fun Route.notificationRoutes(service: NotificationService, jwtService: JwtService) {
+    route("/notifications") {
+        get {
+            val user = jwtService.currentUser(call.principal())
+            call.respond(service.list(parseUuid(user.id)))
+        }
+        post("/read-all") {
+            val user = jwtService.currentUser(call.principal())
+            service.markAllRead(parseUuid(user.id))
+            call.respond(HttpStatusCode.NoContent)
+        }
+        post("/{id}/read") {
+            val user = jwtService.currentUser(call.principal())
+            service.markRead(parseUuid(call.parameters["id"]!!), parseUuid(user.id))
+            call.respond(HttpStatusCode.NoContent)
+        }
+    }
+}
+
+private fun ApplicationCall.booleanQueryParameter(name: String): Boolean? {
+    val value = request.queryParameters[name] ?: return null
+    return value.toBooleanStrictOrNull() ?: badRequest("Параметр $name должен быть true или false")
+}
+
+private fun ApplicationCall.doubleQueryParameter(name: String): Double? {
+    val value = request.queryParameters[name] ?: return null
+    return value.toDoubleOrNull() ?: badRequest("Параметр $name должен быть числом")
+}
+
+private fun ApplicationCall.intQueryParameter(name: String): Int? {
+    val value = request.queryParameters[name] ?: return null
+    return value.toIntOrNull() ?: badRequest("Параметр $name должен быть целым числом")
+}
+
+private suspend fun ApplicationCall.currentUser(jwtService: JwtService): UserDto =
+    jwtService.currentUser(principal<JWTPrincipal>())
+
+private fun UserDto.requireAdmin(): UserDto {
+    if (!isAdministrator()) forbidden("Доступно только администраторам")
+    return this
+}

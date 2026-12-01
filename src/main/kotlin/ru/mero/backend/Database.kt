@@ -1,0 +1,175 @@
+package ru.mero.backend
+
+import at.favre.lib.crypto.bcrypt.BCrypt
+import com.zaxxer.hikari.HikariConfig
+import com.zaxxer.hikari.HikariDataSource
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.jetbrains.exposed.sql.Database
+import org.jetbrains.exposed.sql.ReferenceOption
+import org.jetbrains.exposed.sql.SchemaUtils
+import org.jetbrains.exposed.sql.Table
+import org.jetbrains.exposed.sql.Transaction
+import org.jetbrains.exposed.sql.insertIgnore
+import org.jetbrains.exposed.sql.javatime.timestamp
+import org.jetbrains.exposed.sql.transactions.transaction
+import java.time.Instant
+import java.util.UUID
+
+object Users : Table("users") {
+    val id = uuid("id")
+    val phone = varchar("phone", 20).uniqueIndex()
+    val passwordHash = varchar("password_hash", 100)
+    val firstName = varchar("first_name", 100)
+    val lastName = varchar("last_name", 100).default("")
+    val email = varchar("email", 255).nullable().uniqueIndex()
+    val avatar = varchar("avatar", 500).default("user-male-circle--v2")
+    val city = varchar("city", 100).nullable()
+    val bio = text("bio").nullable()
+    val age = integer("age").nullable()
+    val gender = varchar("gender", 20).nullable()
+    val rating = double("rating").default(0.0)
+    val meetings = integer("meetings").default(0)
+    val friends = integer("friends").default(0)
+    val isVisible = bool("is_visible").default(true)
+    val role = varchar("role", 20).default(UserRole.user.name)
+    val isActive = bool("is_active").default(true)
+    val isBanned = bool("is_banned").default(false)
+    val createdAt = timestamp("created_at")
+    val updatedAt = timestamp("updated_at")
+    override val primaryKey = PrimaryKey(id)
+}
+
+object AuthSessions : Table("auth_sessions") {
+    val id = uuid("id")
+    val userId = uuid("user_id").references(Users.id, onDelete = ReferenceOption.CASCADE)
+    val expiresAt = timestamp("expires_at")
+    val revokedAt = timestamp("revoked_at").nullable()
+    val createdAt = timestamp("created_at")
+    override val primaryKey = PrimaryKey(id)
+}
+
+object Events : Table("events") {
+    val id = uuid("id")
+    val title = varchar("title", 200)
+    val description = text("description").nullable()
+    val emoji = varchar("emoji", 32).default("event")
+    val tag = varchar("tag", 50).default("Событие")
+    val lat = double("lat")
+    val lng = double("lng")
+    val address = varchar("address", 300).nullable()
+    val city = varchar("city", 100)
+    val startAt = timestamp("start_at")
+    val endAt = timestamp("end_at").nullable()
+    val maxParticipants = integer("max_participants").default(0)
+    val isFree = bool("is_free").default(true)
+    val price = decimal("price", 10, 2).nullable()
+    val photoUrl = text("photo_url").nullable()
+    val status = varchar("status", 20).default(EventStatus.active.name)
+    val isHot = bool("is_hot").default(false)
+    val priority = integer("priority").default(0)
+    val ageMin = integer("age_min").default(0)
+    val createdByAdminId = uuid("created_by_admin_id").references(Users.id)
+    val createdAt = timestamp("created_at")
+    val updatedAt = timestamp("updated_at")
+    override val primaryKey = PrimaryKey(id)
+}
+
+object EventParticipants : Table("event_participants") {
+    val eventId = uuid("event_id").references(Events.id, onDelete = ReferenceOption.CASCADE)
+    val userId = uuid("user_id").references(Users.id, onDelete = ReferenceOption.CASCADE)
+    val createdAt = timestamp("created_at")
+    val leftAt = timestamp("left_at").nullable()
+    override val primaryKey = PrimaryKey(eventId, userId)
+}
+
+object Conversations : Table("conversations") {
+    val id = uuid("id")
+    val createdAt = timestamp("created_at")
+    override val primaryKey = PrimaryKey(id)
+}
+
+object ConversationParticipants : Table("conversation_participants") {
+    val conversationId = uuid("conversation_id").references(Conversations.id, onDelete = ReferenceOption.CASCADE)
+    val userId = uuid("user_id").references(Users.id, onDelete = ReferenceOption.CASCADE)
+    val lastReadAt = timestamp("last_read_at").nullable()
+    override val primaryKey = PrimaryKey(conversationId, userId)
+}
+
+object Messages : Table("messages") {
+    val id = uuid("id")
+    val conversationId = uuid("conversation_id").references(Conversations.id, onDelete = ReferenceOption.CASCADE)
+    val senderId = uuid("sender_id").references(Users.id, onDelete = ReferenceOption.CASCADE)
+    val text = text("text")
+    val createdAt = timestamp("created_at")
+    override val primaryKey = PrimaryKey(id)
+}
+
+object Notifications : Table("notifications") {
+    val id = uuid("id")
+    val userId = uuid("user_id").references(Users.id, onDelete = ReferenceOption.CASCADE)
+    val title = varchar("title", 200)
+    val body = text("body")
+    val eventId = uuid("event_id").references(Events.id, onDelete = ReferenceOption.CASCADE).nullable()
+    val isRead = bool("is_read").default(false)
+    val createdAt = timestamp("created_at")
+    override val primaryKey = PrimaryKey(id)
+}
+
+class DatabaseFactory(private val config: AppConfig) {
+    lateinit var dataSource: HikariDataSource
+        private set
+
+    fun init() {
+        val hikariConfig = HikariConfig().apply {
+            jdbcUrl = config.databaseUrl
+            driverClassName = config.databaseDriver
+            username = config.databaseUser
+            password = config.databasePassword
+            maximumPoolSize = if (config.databaseUrl.startsWith("jdbc:h2:mem:")) 2 else 10
+            isAutoCommit = false
+            transactionIsolation = "TRANSACTION_READ_COMMITTED"
+            validate()
+        }
+        dataSource = HikariDataSource(hikariConfig)
+        Database.connect(dataSource)
+        transaction {
+            SchemaUtils.create(
+                Users,
+                AuthSessions,
+                Events,
+                EventParticipants,
+                Conversations,
+                ConversationParticipants,
+                Messages,
+                Notifications,
+            )
+            if (config.seedDemoAdmin) seedDemoAdmin()
+        }
+    }
+
+    private fun seedDemoAdmin() {
+        val now = Instant.now()
+        val id = UUID.nameUUIDFromBytes("mero-demo-admin".toByteArray())
+        Users.insertIgnore {
+            it[Users.id] = id
+            it[phone] = "+79000000001"
+            it[passwordHash] = BCrypt.withDefaults().hashToString(12, "admin123".toCharArray())
+            it[firstName] = "Админ"
+            it[lastName] = "Mero"
+            it[avatar] = "test-account"
+            it[city] = "Москва"
+            it[role] = UserRole.admin.name
+            it[createdAt] = now
+            it[updatedAt] = now
+        }
+    }
+
+    fun close() {
+        if (::dataSource.isInitialized) dataSource.close()
+    }
+}
+
+suspend fun <T> dbQuery(block: Transaction.() -> T): T = withContext(Dispatchers.IO) {
+    transaction(statement = block)
+}

@@ -1,0 +1,287 @@
+package ru.mero.backend
+
+import org.jetbrains.exposed.sql.SqlExpressionBuilder.eq
+import org.jetbrains.exposed.sql.SqlExpressionBuilder.isNull
+import org.jetbrains.exposed.sql.SqlExpressionBuilder.plus
+import org.jetbrains.exposed.sql.Transaction
+import org.jetbrains.exposed.sql.and
+import org.jetbrains.exposed.sql.count
+import org.jetbrains.exposed.sql.deleteWhere
+import org.jetbrains.exposed.sql.insert
+import org.jetbrains.exposed.sql.insertIgnore
+import org.jetbrains.exposed.sql.selectAll
+import org.jetbrains.exposed.sql.update
+import java.math.BigDecimal
+import java.time.Instant
+import java.time.temporal.ChronoUnit
+import java.util.UUID
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.math.sqrt
+
+data class EventQuery(
+    val city: String? = null,
+    val tag: String? = null,
+    val query: String? = null,
+    val isFree: Boolean? = null,
+    val hot: Boolean = false,
+    val includePast: Boolean = false,
+    val lat: Double? = null,
+    val lng: Double? = null,
+    val radiusKm: Double? = null,
+    val limit: Int = 50,
+    val offset: Int = 0,
+)
+
+class EventService {
+    suspend fun list(query: EventQuery): List<EventDto> {
+        if (query.limit !in 1..100) badRequest("limit должен быть от 1 до 100")
+        if (query.offset < 0) badRequest("offset не может быть отрицательным")
+        if ((query.lat == null) != (query.lng == null)) badRequest("Для геопоиска нужны параметры lat и lng")
+        if (query.lat != null && (!query.lat.isFinite() || query.lat !in -90.0..90.0)) {
+            badRequest("Широта должна быть от -90 до 90")
+        }
+        if (query.lng != null && (!query.lng.isFinite() || query.lng !in -180.0..180.0)) {
+            badRequest("Долгота должна быть от -180 до 180")
+        }
+        if (query.radiusKm != null && (!query.radiusKm.isFinite() || query.radiusKm <= 0 || query.lat == null)) {
+            badRequest("Для radiusKm нужны lat и lng, а радиус должен быть больше нуля")
+        }
+        val now = Instant.now()
+        val search = query.query?.trim()?.takeIf { it.isNotEmpty() }
+        return dbQuery {
+            val rows = Events.selectAll().where { Events.status eq EventStatus.active.name }.toList()
+            val counts = participantCounts(rows.map { it[Events.id] })
+            rows.map { it.toEventDto(counts[it[Events.id]] ?: 0) }
+                .asSequence()
+                .filter { query.city == null || it.city.equals(query.city, ignoreCase = true) }
+                .filter { query.tag == null || it.tag.equals(query.tag, ignoreCase = true) }
+                .filter { query.isFree == null || it.isFree == query.isFree }
+                .filter { !query.hot || it.isHot }
+                .filter { event ->
+                    search == null || listOfNotNull(
+                        event.title,
+                        event.description,
+                        event.address,
+                    ).any { it.contains(search, ignoreCase = true) }
+                }
+                .filter { event ->
+                    query.includePast || Instant.parse(event.endAt ?: Instant.parse(event.startAt).plus(6, ChronoUnit.HOURS).toString()).isAfter(now)
+                }
+                .filter { event ->
+                    query.radiusKm == null || haversineKm(query.lat!!, query.lng!!, event.lat, event.lng) <= query.radiusKm
+                }
+                .sortedWith(
+                    compareByDescending<EventDto> { it.isHot }
+                        .thenByDescending { it.priority }
+                        .thenBy { Instant.parse(it.startAt) },
+                )
+                .drop(query.offset)
+                .take(query.limit)
+                .toList()
+        }
+    }
+
+    suspend fun getById(id: UUID): EventDto = dbQuery {
+        val row = Events.selectAll().where { Events.id eq id }.singleOrNull() ?: notFound("Событие не найдено")
+        row.toEventDto(participantCounts(listOf(id))[id] ?: 0)
+    }
+
+    suspend fun create(adminId: UUID, request: EventRequest): EventDto {
+        val data = validate(request)
+        val id = UUID.randomUUID()
+        val now = Instant.now()
+        return dbQuery {
+            Events.insert {
+                it[Events.id] = id
+                it[title] = data.title
+                it[description] = data.description
+                it[emoji] = data.emoji
+                it[tag] = data.tag
+                it[lat] = request.lat
+                it[lng] = request.lng
+                it[address] = data.address
+                it[city] = data.city
+                it[startAt] = data.startAt
+                it[endAt] = data.endAt
+                it[maxParticipants] = request.maxParticipants
+                it[isFree] = request.isFree
+                it[price] = data.price
+                it[photoUrl] = request.photoUrl.nullIfBlank()
+                it[status] = request.status.name
+                it[isHot] = request.isHot
+                it[priority] = request.priority
+                it[ageMin] = request.ageMin
+                it[createdByAdminId] = adminId
+                it[createdAt] = now
+                it[updatedAt] = now
+            }
+            Events.selectAll().where { Events.id eq id }.single().toEventDto()
+        }
+    }
+
+    suspend fun update(id: UUID, request: EventRequest): EventDto {
+        val data = validate(request)
+        return dbQuery {
+            Events.selectAll().where { Events.id eq id }.singleOrNull() ?: notFound("Событие не найдено")
+            val participants = participantCounts(listOf(id))[id] ?: 0
+            if (request.maxParticipants in 1 until participants) {
+                conflict("Лимит участников меньше числа уже записанных: $participants")
+            }
+            Events.update({ Events.id eq id }) {
+                it[title] = data.title
+                it[description] = data.description
+                it[emoji] = data.emoji
+                it[tag] = data.tag
+                it[lat] = request.lat
+                it[lng] = request.lng
+                it[address] = data.address
+                it[city] = data.city
+                it[startAt] = data.startAt
+                it[endAt] = data.endAt
+                it[maxParticipants] = request.maxParticipants
+                it[isFree] = request.isFree
+                it[price] = data.price
+                it[photoUrl] = request.photoUrl.nullIfBlank()
+                it[status] = request.status.name
+                it[isHot] = request.isHot
+                it[priority] = request.priority
+                it[ageMin] = request.ageMin
+                it[updatedAt] = Instant.now()
+            }
+            Events.selectAll().where { Events.id eq id }.single().toEventDto(participants)
+        }
+    }
+
+    suspend fun delete(id: UUID) = dbQuery {
+        val deleted = Events.deleteWhere { Events.id eq id }
+        if (deleted == 0) notFound("Событие не найдено")
+    }
+
+    suspend fun join(eventId: UUID, userId: UUID): EventDto = dbQuery {
+        val event = Events.selectAll().where { Events.id eq eventId }.forUpdate().singleOrNull()
+            ?: notFound("Событие не найдено")
+        if (event[Events.status] != EventStatus.active.name) conflict("На это событие нельзя записаться")
+        val now = Instant.now()
+        val effectiveEnd = event[Events.endAt] ?: event[Events.startAt].plus(6, ChronoUnit.HOURS)
+        if (!effectiveEnd.isAfter(now)) conflict("Событие уже завершилось")
+        val ageMin = event[Events.ageMin]
+        if (ageMin > 0) {
+            val age = Users.selectAll().where { Users.id eq userId }.single()[Users.age]
+                ?: conflict("Укажите возраст в профиле перед записью на событие")
+            if (age < ageMin) forbidden("Минимальный возраст участника — $ageMin лет")
+        }
+        val participation = EventParticipants.selectAll().where {
+            (EventParticipants.eventId eq eventId) and (EventParticipants.userId eq userId)
+        }.singleOrNull()
+        val isParticipating = participation != null && participation[EventParticipants.leftAt] == null
+        val participants = participantCounts(listOf(eventId))[eventId] ?: 0
+        if (!isParticipating && event[Events.maxParticipants] > 0 && participants >= event[Events.maxParticipants]) {
+            conflict("Все места на событие уже заняты")
+        }
+        if (!isParticipating) {
+            if (participation == null) {
+                EventParticipants.insert {
+                    it[EventParticipants.eventId] = eventId
+                    it[EventParticipants.userId] = userId
+                    it[createdAt] = now
+                }
+                Users.update({ Users.id eq userId }) { it[Users.meetings] = Users.meetings + 1 }
+            } else {
+                EventParticipants.update({
+                    (EventParticipants.eventId eq eventId) and (EventParticipants.userId eq userId)
+                }) { it[leftAt] = null }
+            }
+            Notifications.insert {
+                it[id] = UUID.randomUUID()
+                it[Notifications.userId] = userId
+                it[title] = "Вы идёте на событие!"
+                it[body] = event[Events.title]
+                it[Notifications.eventId] = eventId
+                it[createdAt] = now
+            }
+        }
+        event.toEventDto(participants + if (isParticipating) 0 else 1)
+    }
+
+    suspend fun leave(eventId: UUID, userId: UUID) = dbQuery {
+        Events.selectAll().where { Events.id eq eventId }.singleOrNull() ?: notFound("Событие не найдено")
+        EventParticipants.update({
+            (EventParticipants.eventId eq eventId) and
+                (EventParticipants.userId eq userId) and EventParticipants.leftAt.isNull()
+        }) { it[leftAt] = Instant.now() }
+    }
+
+    suspend fun forUser(userId: UUID): List<EventDto> = dbQuery {
+        val rows = (EventParticipants innerJoin Events).selectAll()
+            .where { (EventParticipants.userId eq userId) and EventParticipants.leftAt.isNull() }
+            .orderBy(Events.startAt)
+            .toList()
+        val counts = participantCounts(rows.map { it[Events.id] })
+        rows.map { it.toEventDto(counts[it[Events.id]] ?: 0) }
+    }
+
+    private fun Transaction.participantCounts(ids: List<UUID>): Map<UUID, Int> {
+        if (ids.isEmpty()) return emptyMap()
+        val count = EventParticipants.userId.count()
+        return EventParticipants.select(EventParticipants.eventId, count)
+            .where { (EventParticipants.eventId inList ids.distinct()) and EventParticipants.leftAt.isNull() }
+            .groupBy(EventParticipants.eventId)
+            .associate { it[EventParticipants.eventId] to it[count].toInt() }
+    }
+
+    private fun validate(request: EventRequest): ValidatedEvent {
+        val title = request.title.trim()
+        val city = request.city.trim()
+        if (title.length !in 2..200) badRequest("Название должно содержать от 2 до 200 символов")
+        if (city.isBlank() || city.length > 100) badRequest("Укажите город")
+        if (request.emoji.length > 32) badRequest("Обозначение иконки не может быть длиннее 32 символов")
+        if (request.tag.trim().length > 50) badRequest("Категория не может быть длиннее 50 символов")
+        if (request.address != null && request.address.trim().length > 300) badRequest("Адрес не может быть длиннее 300 символов")
+        if (!request.lat.isFinite() || request.lat !in -90.0..90.0) badRequest("Широта должна быть от -90 до 90")
+        if (!request.lng.isFinite() || request.lng !in -180.0..180.0) badRequest("Долгота должна быть от -180 до 180")
+        if (request.maxParticipants < 0) badRequest("Лимит участников не может быть отрицательным")
+        if (request.ageMin !in 0..120) badRequest("Минимальный возраст должен быть от 0 до 120")
+        if (request.price != null && (!request.price.isFinite() || request.price < 0)) {
+            badRequest("Цена не может быть отрицательной")
+        }
+        if (request.price != null && request.price > 99_999_999.99) badRequest("Цена превышает допустимый предел")
+        val startAt = parseInstant(request.startAt, "startAt")
+        val endAt = request.endAt.nullIfBlank()?.let { parseInstant(it, "endAt") }
+        if (endAt != null && !endAt.isAfter(startAt)) badRequest("Окончание события должно быть позже начала")
+        return ValidatedEvent(
+            title = title,
+            description = request.description.nullIfBlank(),
+            emoji = request.emoji.ifBlank { "event" },
+            tag = request.tag.trim().ifEmpty { "Событие" },
+            address = request.address.nullIfBlank(),
+            city = city,
+            startAt = startAt,
+            endAt = endAt,
+            price = request.price?.let { BigDecimal.valueOf(it) },
+        )
+    }
+
+    private data class ValidatedEvent(
+        val title: String,
+        val description: String?,
+        val emoji: String,
+        val tag: String,
+        val address: String?,
+        val city: String,
+        val startAt: Instant,
+        val endAt: Instant?,
+        val price: BigDecimal?,
+    )
+
+    private fun haversineKm(lat1: Double, lng1: Double, lat2: Double, lng2: Double): Double {
+        val earthRadius = 6371.0
+        val dLat = Math.toRadians(lat2 - lat1)
+        val dLng = Math.toRadians(lng2 - lng1)
+        val a = sin(dLat / 2) * sin(dLat / 2) +
+            cos(Math.toRadians(lat1)) * cos(Math.toRadians(lat2)) *
+            sin(dLng / 2) * sin(dLng / 2)
+        return earthRadius * 2 * atan2(sqrt(a), sqrt(1 - a))
+    }
+}

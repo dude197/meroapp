@@ -1,5 +1,6 @@
 package ru.mero.backend
 
+import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.serialization.kotlinx.json.json
@@ -19,6 +20,8 @@ import io.ktor.server.plugins.defaultheaders.DefaultHeaders
 import io.ktor.server.plugins.statuspages.StatusPages
 import io.ktor.server.request.path
 import io.ktor.server.response.respond
+import io.ktor.server.response.respondBytes
+import io.ktor.server.response.respondText
 import io.ktor.server.routing.get
 import io.ktor.server.routing.routing
 import kotlinx.serialization.json.Json
@@ -26,6 +29,34 @@ import org.slf4j.LoggerFactory
 import org.slf4j.event.Level
 
 private val applicationLogger = LoggerFactory.getLogger("MeroBackend")
+
+private val swaggerUiPage = """
+    <!DOCTYPE html>
+    <html lang="ru">
+    <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <title>Mero API</title>
+        <link rel="stylesheet" href="/docs/assets/swagger-ui.css">
+    </head>
+    <body>
+        <div id="swagger-ui"></div>
+        <script src="/docs/assets/swagger-ui-bundle.js"></script>
+        <script src="/docs/assets/swagger-ui-standalone-preset.js"></script>
+        <script>
+            window.onload = function () {
+                SwaggerUIBundle({
+                    url: "/openapi.yaml",
+                    dom_id: "#swagger-ui",
+                    presets: [SwaggerUIBundle.presets.apis, SwaggerUIStandalonePreset],
+                    layout: "StandaloneLayout",
+                    persistAuthorization: true
+                });
+            };
+        </script>
+    </body>
+    </html>
+""".trimIndent()
 
 fun main() {
     val config = AppConfig.fromEnvironment()
@@ -44,7 +75,10 @@ fun Application.module(config: AppConfig = AppConfig.fromEnvironment()) {
     val userService = UserService()
     val eventService = EventService()
     val chatService = ChatService()
+    val eventChatService = EventChatService(chatService)
     val notificationService = NotificationService()
+    val timepadService = TimepadService(config)
+    val openApiDocument = requireNotNull(Application::class.java.classLoader.getResource("openapi.yaml")).readText()
 
     install(ContentNegotiation) {
         json(Json {
@@ -99,6 +133,32 @@ fun Application.module(config: AppConfig = AppConfig.fromEnvironment()) {
         get("/health") {
             call.respond(mapOf("status" to "ok", "service" to "mero-backend"))
         }
-        apiRoutes(authService, jwtService, userService, eventService, chatService, notificationService)
+        get("/openapi.yaml") {
+            call.respondText(openApiDocument, ContentType("application", "yaml"))
+        }
+        get("/docs") { call.respondText(swaggerUiPage, ContentType.Text.Html) }
+        get("/docs/") { call.respondText(swaggerUiPage, ContentType.Text.Html) }
+        get("/docs/assets/{file}") {
+            val file = call.parameters["file"]!!
+            val contentType = when (file) {
+                "swagger-ui.css" -> ContentType.Text.CSS
+                "swagger-ui-bundle.js", "swagger-ui-standalone-preset.js" -> ContentType.Application.JavaScript
+                else -> notFound("Файл документации не найден")
+            }
+            val resource = Application::class.java.classLoader.getResource(
+                "META-INF/resources/webjars/swagger-ui/5.17.14/$file",
+            ) ?: notFound("Файл документации не найден")
+            call.respondBytes(resource.readBytes(), contentType)
+        }
+        apiRoutes(
+            authService,
+            jwtService,
+            userService,
+            eventService,
+            eventChatService,
+            chatService,
+            notificationService,
+            timepadService,
+        )
     }
 }

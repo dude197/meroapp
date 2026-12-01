@@ -36,14 +36,15 @@ class ChatService {
     }
 
     suspend fun list(currentUserId: UUID): List<ChatDto> = dbQuery {
-        val ids = ConversationParticipants.selectAll().where {
-            ConversationParticipants.userId eq currentUserId
+        val ids = (ConversationParticipants innerJoin Conversations).selectAll().where {
+            (ConversationParticipants.userId eq currentUserId) and Conversations.eventId.isNull()
         }.map { it[ConversationParticipants.conversationId] }
         ids.map { chatDto(it, currentUserId) }.sortedByDescending { it.lastMessage?.createdAt ?: it.createdAt }
     }
 
     suspend fun messages(chatId: UUID, currentUserId: UUID): List<MessageDto> = dbQuery {
         requireMembership(chatId, currentUserId)
+        requireConversationAccess(chatId, currentUserId)
         val readStartedAt = Instant.now()
         val rows = Messages.selectAll().where { Messages.conversationId eq chatId }
             .orderBy(Messages.createdAt to SortOrder.ASC)
@@ -65,6 +66,7 @@ class ChatService {
         }
         return dbQuery {
             requireMembership(chatId, senderId)
+            requireConversationAccess(chatId, senderId)
             val id = UUID.randomUUID()
             val now = Instant.now()
             Messages.insert {
@@ -104,6 +106,23 @@ class ChatService {
         val createdAt = Conversations.selectAll().where { Conversations.id eq chatId }
             .single()[Conversations.createdAt]
         return ChatDto(chatId.toString(), other.toUserDto(), lastMessage, unread, createdAt.toString())
+    }
+
+    private fun requireConversationAccess(chatId: UUID, userId: UUID) {
+        val eventId = Conversations.selectAll().where { Conversations.id eq chatId }
+            .singleOrNull()?.get(Conversations.eventId) ?: return
+        requireEventAccess(eventId, userId)
+    }
+
+    internal fun requireEventAccess(eventId: UUID, userId: UUID) {
+        val role = Users.selectAll().where { Users.id eq userId }.singleOrNull()
+            ?.get(Users.role)?.let { value -> UserRole.entries.find { it.name == value } }
+            ?: unauthorized()
+        if (role != UserRole.user) return
+        EventParticipants.selectAll().where {
+            (EventParticipants.eventId eq eventId) and
+                (EventParticipants.userId eq userId) and EventParticipants.leftAt.isNull()
+        }.singleOrNull() ?: forbidden("Чат доступен только участникам события")
     }
 
     private fun requireMembership(chatId: UUID, userId: UUID) {

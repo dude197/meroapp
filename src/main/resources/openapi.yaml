@@ -1,0 +1,670 @@
+openapi: 3.0.3
+info:
+  title: Mero Backend API
+  version: 1.0.0
+  description: Серверная часть Mero — события рядом, участие, чаты и уведомления.
+servers:
+  - url: /
+security:
+  - bearerAuth: []
+tags:
+  - name: System
+  - name: Auth
+  - name: Users
+  - name: Admin
+  - name: Events
+  - name: Chats
+  - name: Notifications
+  - name: External
+paths:
+  /health:
+    get:
+      tags: [System]
+      summary: Проверка работоспособности
+      security: []
+      responses:
+        '200':
+          description: Сервер работает
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: {type: string, example: ok}
+                  service: {type: string, example: mero-backend}
+  /api/v1/auth/register:
+    post:
+      tags: [Auth]
+      summary: Регистрация
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/RegisterRequest'}
+      responses:
+        '201': {$ref: '#/components/responses/AuthSuccess'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '409': {$ref: '#/components/responses/Conflict'}
+  /api/v1/auth/login:
+    post:
+      tags: [Auth]
+      summary: Вход
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/LoginRequest'}
+      responses:
+        '200': {$ref: '#/components/responses/AuthSuccess'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '429':
+          description: Слишком много попыток входа
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+  /api/v1/auth/logout:
+    post:
+      tags: [Auth]
+      summary: Выход и отзыв текущей JWT-сессии
+      responses:
+        '204': {description: Сессия отозвана}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /api/v1/users/me:
+    get:
+      tags: [Users]
+      summary: Текущий профиль
+      responses:
+        '200':
+          description: Профиль
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/User'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+    put:
+      tags: [Users]
+      summary: Изменение текущего профиля
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/UpdateUserRequest'}
+      responses:
+        '200':
+          description: Обновлённый профиль
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/User'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '409': {$ref: '#/components/responses/Conflict'}
+  /api/v1/users/me/events:
+    get:
+      tags: [Users]
+      summary: События текущего пользователя
+      responses:
+        '200':
+          description: Активные записи на события
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: '#/components/schemas/Event'}}
+  /api/v1/users/{id}:
+    put:
+      tags: [Users]
+      summary: Изменение своего профиля или чужого профиля администратором
+      parameters:
+        - {$ref: '#/components/parameters/UserId'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/UpdateUserRequest'}
+      responses:
+        '200':
+          description: Обновлённый профиль
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/User'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /api/v1/admin/users:
+    get:
+      tags: [Admin]
+      summary: Список пользователей для admin и superAdmin
+      responses:
+        '200':
+          description: Пользователи
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: '#/components/schemas/User'}}
+        '403': {$ref: '#/components/responses/Forbidden'}
+  /api/v1/admin/users/{id}/role:
+    patch:
+      tags: [Admin]
+      summary: Назначение роли, только superAdmin
+      parameters:
+        - {$ref: '#/components/parameters/UserId'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [role]
+              properties:
+                role: {$ref: '#/components/schemas/UserRole'}
+      responses:
+        '200':
+          description: Обновлённый пользователь
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/User'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+  /api/v1/admin/events:
+    get:
+      tags: [Admin]
+      summary: События со всеми статусами для модераторов и выше
+      parameters:
+        - name: status
+          in: query
+          schema: {$ref: '#/components/schemas/EventStatus'}
+      responses:
+        '200':
+          description: События
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: '#/components/schemas/Event'}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+  /api/v1/events:
+    get:
+      tags: [Events]
+      summary: Поиск активных событий
+      parameters:
+        - {name: city, in: query, schema: {type: string}}
+        - {name: tag, in: query, schema: {type: string}}
+        - {name: q, in: query, schema: {type: string}}
+        - {name: isFree, in: query, schema: {type: boolean}}
+        - {name: hot, in: query, schema: {type: boolean, default: false}}
+        - {name: includePast, in: query, schema: {type: boolean, default: false}}
+        - {name: lat, in: query, schema: {type: number, format: double}}
+        - {name: lng, in: query, schema: {type: number, format: double}}
+        - {name: radiusKm, in: query, schema: {type: number, format: double}}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 50}}
+        - {name: offset, in: query, schema: {type: integer, minimum: 0, default: 0}}
+      responses:
+        '200':
+          description: События
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: '#/components/schemas/Event'}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+    post:
+      tags: [Events]
+      summary: Создание события модератором и выше
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/EventRequest'}
+      responses:
+        '201':
+          description: Созданное событие
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Event'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+  /api/v1/events/{id}:
+    parameters:
+      - {$ref: '#/components/parameters/EventId'}
+    get:
+      tags: [Events]
+      summary: Событие по идентификатору
+      responses:
+        '200':
+          description: Событие
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Event'}
+        '404': {$ref: '#/components/responses/NotFound'}
+    put:
+      tags: [Events]
+      summary: Полное обновление события модератором и выше
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/EventRequest'}
+      responses:
+        '200':
+          description: Обновлённое событие
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Event'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+    delete:
+      tags: [Events]
+      summary: Удаление события, только admin и superAdmin
+      responses:
+        '204': {description: Событие удалено}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /api/v1/events/{id}/join:
+    parameters:
+      - {$ref: '#/components/parameters/EventId'}
+    post:
+      tags: [Events]
+      summary: Запись на событие
+      responses:
+        '200':
+          description: Событие с обновлённым числом участников
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Event'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+    delete:
+      tags: [Events]
+      summary: Отмена записи
+      responses:
+        '204': {description: Запись отменена}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /api/v1/events/{id}/chat:
+    get:
+      tags: [Chats]
+      summary: Открыть групповой чат события
+      parameters:
+        - {$ref: '#/components/parameters/EventId'}
+      responses:
+        '200':
+          description: Чат события
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/EventChat'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /api/v1/events/{id}/chat/messages:
+    parameters:
+      - {$ref: '#/components/parameters/EventId'}
+    get:
+      tags: [Chats]
+      summary: Сообщения чата события
+      responses:
+        '200':
+          description: Сообщения
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: '#/components/schemas/Message'}}
+        '403': {$ref: '#/components/responses/Forbidden'}
+    post:
+      tags: [Chats]
+      summary: Отправка сообщения в чат события
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/SendMessageRequest'}
+      responses:
+        '201':
+          description: Отправленное сообщение
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Message'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+  /api/v1/chats:
+    get:
+      tags: [Chats]
+      summary: Личные чаты текущего пользователя
+      responses:
+        '200':
+          description: Личные чаты
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: '#/components/schemas/Chat'}}
+    post:
+      tags: [Chats]
+      summary: Создать личный чат
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CreateChatRequest'}
+      responses:
+        '201':
+          description: Чат
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Chat'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /api/v1/chats/{id}/messages:
+    parameters:
+      - {$ref: '#/components/parameters/ChatId'}
+    get:
+      tags: [Chats]
+      summary: Получить и прочитать сообщения чата
+      responses:
+        '200':
+          description: Сообщения
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: '#/components/schemas/Message'}}
+        '404': {$ref: '#/components/responses/NotFound'}
+    post:
+      tags: [Chats]
+      summary: Отправить сообщение
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/SendMessageRequest'}
+      responses:
+        '201':
+          description: Отправленное сообщение
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Message'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /api/v1/notifications:
+    get:
+      tags: [Notifications]
+      summary: Последние 100 уведомлений
+      responses:
+        '200':
+          description: Уведомления
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: '#/components/schemas/Notification'}}
+    delete:
+      tags: [Notifications]
+      summary: Удалить все свои уведомления
+      responses:
+        '204': {description: Уведомления удалены}
+  /api/v1/notifications/unread-count:
+    get:
+      tags: [Notifications]
+      summary: Количество непрочитанных
+      responses:
+        '200':
+          description: Счётчик
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/UnreadCount'}
+  /api/v1/notifications/read-all:
+    post:
+      tags: [Notifications]
+      summary: Отметить все прочитанными
+      responses:
+        '204': {description: Уведомления прочитаны}
+  /api/v1/notifications/{id}/read:
+    post:
+      tags: [Notifications]
+      summary: Отметить одно прочитанным
+      parameters:
+        - {$ref: '#/components/parameters/NotificationId'}
+      responses:
+        '204': {description: Уведомление прочитано}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /api/v1/notifications/{id}:
+    delete:
+      tags: [Notifications]
+      summary: Удалить одно своё уведомление
+      parameters:
+        - {$ref: '#/components/parameters/NotificationId'}
+      responses:
+        '204': {description: Уведомление удалено}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /api/v1/external/timepad/events:
+    get:
+      tags: [External]
+      summary: Обработанные события Timepad за ближайшие 7 дней
+      description: Пагинация, преобразование дат, категории и геокодирование выполняются сервером. Ответ кэшируется на 30 минут.
+      responses:
+        '200':
+          description: События с проверенными координатами
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: '#/components/schemas/Event'}}
+        '502':
+          description: Внешний сервис недоступен
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '503':
+          description: Timepad не настроен
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    UserId:
+      name: id
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
+    EventId:
+      name: id
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
+    ChatId:
+      name: id
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
+    NotificationId:
+      name: id
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
+  responses:
+    AuthSuccess:
+      description: Пользователь и JWT
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/AuthResponse'}
+    BadRequest:
+      description: Некорректные данные
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    Unauthorized:
+      description: Требуется действительный JWT
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    Forbidden:
+      description: Недостаточно прав
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    NotFound:
+      description: Объект не найден
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    Conflict:
+      description: Конфликт состояния
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+  schemas:
+    UserRole:
+      type: string
+      enum: [user, moderator, admin, superAdmin]
+    EventStatus:
+      type: string
+      enum: [draft, active, cancelled, finished]
+    Gender:
+      type: string
+      enum: [male, female, other, preferNotToSay]
+    Error:
+      type: object
+      required: [error, message]
+      properties:
+        error: {type: string}
+        message: {type: string}
+    User:
+      type: object
+      required: [id, firstName, lastName, phone, avatar, rating, meetings, friends, isVisible, role]
+      properties:
+        id: {type: string, format: uuid}
+        firstName: {type: string}
+        lastName: {type: string}
+        phone: {type: string}
+        email: {type: string, nullable: true}
+        avatar: {type: string}
+        city: {type: string, nullable: true}
+        bio: {type: string, nullable: true}
+        age: {type: integer, nullable: true}
+        gender:
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/Gender'
+        rating: {type: number, format: double}
+        meetings: {type: integer}
+        friends: {type: integer}
+        isVisible: {type: boolean}
+        role: {$ref: '#/components/schemas/UserRole'}
+    RegisterRequest:
+      type: object
+      required: [phone, password, firstName]
+      properties:
+        phone: {type: string, example: '+79000000010'}
+        password: {type: string, format: password, minLength: 6}
+        firstName: {type: string}
+        lastName: {type: string}
+        city: {type: string, nullable: true}
+        age: {type: integer, minimum: 14, maximum: 120, nullable: true}
+        avatar: {type: string}
+    LoginRequest:
+      type: object
+      required: [phone, password]
+      properties:
+        phone: {type: string}
+        password: {type: string, format: password}
+    AuthResponse:
+      type: object
+      required: [user, token, expiresIn]
+      properties:
+        user: {$ref: '#/components/schemas/User'}
+        token: {type: string}
+        expiresIn: {type: integer, format: int64, description: Срок действия в секундах}
+    UpdateUserRequest:
+      type: object
+      properties:
+        firstName: {type: string, nullable: true}
+        lastName: {type: string, nullable: true}
+        email: {type: string, nullable: true}
+        avatar: {type: string, nullable: true}
+        city: {type: string, nullable: true}
+        bio: {type: string, nullable: true}
+        age: {type: integer, nullable: true}
+        clearAge: {type: boolean, default: false}
+        gender:
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/Gender'
+        isVisible: {type: boolean, nullable: true}
+    EventRequest:
+      type: object
+      required: [title, lat, lng, city, startAt]
+      properties:
+        title: {type: string, minLength: 2, maxLength: 200}
+        description: {type: string, nullable: true}
+        emoji: {type: string, default: event}
+        tag: {type: string, default: Событие}
+        lat: {type: number, format: double, minimum: -90, maximum: 90}
+        lng: {type: number, format: double, minimum: -180, maximum: 180}
+        address: {type: string, nullable: true}
+        city: {type: string}
+        startAt: {type: string, format: date-time}
+        endAt: {type: string, format: date-time, nullable: true}
+        isFree: {type: boolean, default: true}
+        price: {type: number, format: double, nullable: true}
+        photoUrl: {type: string, nullable: true}
+        status: {$ref: '#/components/schemas/EventStatus'}
+        isHot: {type: boolean, default: false}
+        priority: {type: integer, default: 0}
+        maxParticipants: {type: integer, minimum: 0, default: 0}
+        ageMin: {type: integer, minimum: 0, maximum: 120, default: 0}
+    Event:
+      type: object
+      required: [id, title, emoji, tag, lat, lng, city, startAt, isFree, status, isHot, priority, maxParticipants, currentParticipants, ageMin, createdByAdminId, createdAt]
+      allOf:
+        - $ref: '#/components/schemas/EventRequest'
+        - type: object
+          properties:
+            id: {type: string}
+            createdByAdminId: {type: string}
+            currentParticipants: {type: integer}
+            createdAt: {type: string, format: date-time}
+    CreateChatRequest:
+      type: object
+      required: [userId]
+      properties:
+        userId: {type: string, format: uuid}
+    SendMessageRequest:
+      type: object
+      required: [text]
+      properties:
+        text: {type: string, minLength: 1, maxLength: 2000}
+    Message:
+      type: object
+      required: [id, chatId, senderId, text, createdAt]
+      properties:
+        id: {type: string, format: uuid}
+        chatId: {type: string, format: uuid}
+        senderId: {type: string, format: uuid}
+        text: {type: string}
+        createdAt: {type: string, format: date-time}
+    Chat:
+      type: object
+      required: [id, user, unread, createdAt]
+      properties:
+        id: {type: string, format: uuid}
+        user: {$ref: '#/components/schemas/User'}
+        lastMessage:
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/Message'
+        unread: {type: integer}
+        createdAt: {type: string, format: date-time}
+    EventChat:
+      type: object
+      required: [id, eventId, title, participantsCount, createdAt]
+      properties:
+        id: {type: string, format: uuid}
+        eventId: {type: string, format: uuid}
+        title: {type: string}
+        participantsCount: {type: integer}
+        createdAt: {type: string, format: date-time}
+    Notification:
+      type: object
+      required: [id, title, body, isRead, createdAt]
+      properties:
+        id: {type: string, format: uuid}
+        title: {type: string}
+        body: {type: string}
+        eventId: {type: string, format: uuid, nullable: true}
+        isRead: {type: boolean}
+        createdAt: {type: string, format: date-time}
+    UnreadCount:
+      type: object
+      required: [count]
+      properties:
+        count: {type: integer}

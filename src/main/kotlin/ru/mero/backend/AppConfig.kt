@@ -1,5 +1,8 @@
 package ru.mero.backend
 
+import java.io.File
+import java.util.Properties
+
 data class AppConfig(
     val port: Int = 8080,
     val databaseUrl: String = "jdbc:h2:file:./data/mero;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE",
@@ -15,6 +18,7 @@ data class AppConfig(
     val jwtAudience: String = "mero-mobile",
     val tokenTtlHours: Long = 168,
     val seedDemoAdmin: Boolean = true,
+    val timepadToken: String? = null,
 ) {
     init {
         require(port in 1..65535) { "PORT must be between 1 and 65535" }
@@ -31,8 +35,14 @@ data class AppConfig(
             val environment = env["APP_ENV"] ?: "development"
             val secret = env["JWT_SECRET"]
                 ?: "mero-local-development-secret-change-before-production"
-            if (environment.equals("production", ignoreCase = true) && secret.startsWith("mero-local-development")) {
+            val isProduction = environment.equals("production", ignoreCase = true)
+            if (isProduction && secret.startsWith("mero-local-development")) {
                 error("JWT_SECRET must be explicitly configured in production")
+            }
+            val seedDemoAdmin = env["SEED_DEMO_ADMIN"]?.toBooleanStrictOrNull() ?: !isProduction
+            val timepadToken = env["TIMEPAD_TOKEN"] ?: readLocalTimepadToken()
+            if (isProduction && seedDemoAdmin) {
+                error("SEED_DEMO_ADMIN cannot be enabled in production")
             }
             return AppConfig(
                 port = env["PORT"]?.toIntOrNull() ?: 8080,
@@ -44,9 +54,17 @@ data class AppConfig(
                 jwtIssuer = env["JWT_ISSUER"] ?: "mero-api",
                 jwtAudience = env["JWT_AUDIENCE"] ?: "mero-mobile",
                 tokenTtlHours = env["TOKEN_TTL_HOURS"]?.toLongOrNull() ?: 168,
-                seedDemoAdmin = env["SEED_DEMO_ADMIN"]?.toBooleanStrictOrNull()
-                    ?: !environment.equals("production", ignoreCase = true),
+                seedDemoAdmin = seedDemoAdmin,
+                timepadToken = timepadToken,
             )
+        }
+
+        private fun readLocalTimepadToken(): String? {
+            val file = File("local.properties")
+            if (!file.isFile) return null
+            val properties = Properties()
+            file.inputStream().use { properties.load(it) }
+            return properties.getProperty("TIMEPAD_TOKEN")?.takeIf { it.isNotBlank() }
         }
     }
 }

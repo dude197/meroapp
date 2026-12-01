@@ -19,6 +19,24 @@ class UserService {
         Users.selectAll().orderBy(Users.createdAt to SortOrder.DESC).map { it.toUserDto() }
     }
 
+    suspend fun updateRole(targetId: UUID, currentId: UUID, role: UserRole): UserDto {
+        if (targetId == currentId) conflict("Нельзя изменить собственную роль")
+        return dbQuery {
+            Users.selectAll().where { Users.id eq targetId }.singleOrNull()
+                ?: notFound("Пользователь не найден")
+            Users.update({ Users.id eq targetId }) {
+                it[Users.role] = role.name
+                it[updatedAt] = Instant.now()
+            }
+            createNotification(
+                userId = targetId,
+                title = "Изменена роль",
+                body = "Вам назначена роль: $role",
+            )
+            Users.selectAll().where { Users.id eq targetId }.single().toUserDto()
+        }
+    }
+
     suspend fun update(id: UUID, request: UpdateUserRequest): UserDto {
         if (request.firstName != null && request.firstName.isBlank()) badRequest("Имя не может быть пустым")
         if (request.firstName != null && request.firstName.trim().length > 100) badRequest("Имя не может быть длиннее 100 символов")

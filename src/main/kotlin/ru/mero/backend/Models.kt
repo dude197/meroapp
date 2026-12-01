@@ -57,6 +57,9 @@ data class UpdateUserRequest(
 )
 
 @Serializable
+data class UpdateRoleRequest(val role: UserRole)
+
+@Serializable
 data class EventRequest(
     val title: String,
     val description: String? = null,
@@ -129,6 +132,15 @@ data class ChatDto(
 )
 
 @Serializable
+data class EventChatDto(
+    val id: String,
+    val eventId: String,
+    val title: String,
+    val participantsCount: Int,
+    val createdAt: String,
+)
+
+@Serializable
 data class NotificationDto(
     val id: String,
     val title: String,
@@ -137,6 +149,9 @@ data class NotificationDto(
     val isRead: Boolean,
     val createdAt: String,
 )
+
+@Serializable
+data class UnreadCountResponse(val count: Int)
 
 @Serializable
 data class ErrorResponse(val error: String, val message: String = error)

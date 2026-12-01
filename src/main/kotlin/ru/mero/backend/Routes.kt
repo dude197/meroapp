@@ -10,6 +10,7 @@ import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.delete
 import io.ktor.server.routing.get
+import io.ktor.server.routing.patch
 import io.ktor.server.routing.post
 import io.ktor.server.routing.put
 import io.ktor.server.routing.route
@@ -19,8 +20,10 @@ fun Route.apiRoutes(
     jwtService: JwtService,
     userService: UserService,
     eventService: EventService,
+    eventChatService: EventChatService,
     chatService: ChatService,
     notificationService: NotificationService,
+    timepadService: TimepadService,
 ) {
     route("/api/v1") {
         route("/auth") {
@@ -47,7 +50,7 @@ fun Route.apiRoutes(
             put("/users/{id}") {
                 val current = jwtService.currentUser(call.principal())
                 val id = parseUuid(call.parameters["id"]!!)
-                if (current.id != id.toString() && !current.isAdministrator()) forbidden()
+                if (current.id != id.toString() && !current.hasAccess(AccessPermission.MANAGE_USERS)) forbidden()
                 call.respond(userService.update(id, call.receive()))
             }
             get("/users/me/events") {
@@ -55,17 +58,39 @@ fun Route.apiRoutes(
                 call.respond(eventService.forUser(parseUuid(user.id)))
             }
             get("/admin/users") {
-                jwtService.currentUser(call.principal()).requireAdmin()
+                jwtService.currentUser(call.principal()).requireAccess(AccessPermission.MANAGE_USERS)
                 call.respond(userService.getAll())
             }
-            eventRoutes(eventService, jwtService)
+            patch("/admin/users/{id}/role") {
+                val current = jwtService.currentUser(call.principal()).requireAccess(AccessPermission.MANAGE_ROLES)
+                val targetId = parseUuid(call.parameters["id"]!!)
+                val request = call.receive<UpdateRoleRequest>()
+                call.respond(userService.updateRole(targetId, parseUuid(current.id), request.role))
+            }
+            get("/admin/events") {
+                jwtService.currentUser(call.principal()).requireAccess(AccessPermission.VIEW_ADMIN_EVENTS)
+                val status = call.queryParameters["status"]?.let { value ->
+                    EventStatus.entries.find { it.name == value }
+                        ?: badRequest("Неизвестный статус события: $value")
+                }
+                call.respond(eventService.listForAdmin(status))
+            }
+            get("/external/timepad/events") {
+                jwtService.currentUser(call.principal())
+                call.respond(timepadService.fetchEvents())
+            }
+            eventRoutes(eventService, eventChatService, jwtService)
             chatRoutes(chatService, jwtService)
             notificationRoutes(notificationService, jwtService)
         }
     }
 }
 
-private fun Route.eventRoutes(service: EventService, jwtService: JwtService) {
+private fun Route.eventRoutes(
+    service: EventService,
+    eventChatService: EventChatService,
+    jwtService: JwtService,
+) {
     route("/events") {
         get {
             jwtService.currentUser(call.principal())
@@ -85,7 +110,7 @@ private fun Route.eventRoutes(service: EventService, jwtService: JwtService) {
             call.respond(service.list(query))
         }
         post {
-            val admin = jwtService.currentUser(call.principal()).requireAdmin()
+            val admin = jwtService.currentUser(call.principal()).requireAccess(AccessPermission.MANAGE_EVENTS)
             call.respond(HttpStatusCode.Created, service.create(parseUuid(admin.id), call.receive()))
         }
         get("/{id}") {
@@ -93,11 +118,11 @@ private fun Route.eventRoutes(service: EventService, jwtService: JwtService) {
             call.respond(service.getById(parseUuid(call.parameters["id"]!!)))
         }
         put("/{id}") {
-            jwtService.currentUser(call.principal()).requireAdmin()
+            jwtService.currentUser(call.principal()).requireAccess(AccessPermission.MANAGE_EVENTS)
             call.respond(service.update(parseUuid(call.parameters["id"]!!), call.receive()))
         }
         delete("/{id}") {
-            jwtService.currentUser(call.principal()).requireAdmin()
+            jwtService.currentUser(call.principal()).requireAccess(AccessPermission.DELETE_EVENTS)
             service.delete(parseUuid(call.parameters["id"]!!))
             call.respond(HttpStatusCode.NoContent)
         }
@@ -109,6 +134,26 @@ private fun Route.eventRoutes(service: EventService, jwtService: JwtService) {
             val user = jwtService.currentUser(call.principal())
             service.leave(parseUuid(call.parameters["id"]!!), parseUuid(user.id))
             call.respond(HttpStatusCode.NoContent)
+        }
+        get("/{id}/chat") {
+            val user = jwtService.currentUser(call.principal())
+            call.respond(eventChatService.open(parseUuid(call.parameters["id"]!!), parseUuid(user.id)))
+        }
+        get("/{id}/chat/messages") {
+            val user = jwtService.currentUser(call.principal())
+            call.respond(eventChatService.messages(parseUuid(call.parameters["id"]!!), parseUuid(user.id)))
+        }
+        post("/{id}/chat/messages") {
+            val user = jwtService.currentUser(call.principal())
+            val request = call.receive<SendMessageRequest>()
+            call.respond(
+                HttpStatusCode.Created,
+                eventChatService.send(
+                    parseUuid(call.parameters["id"]!!),
+                    parseUuid(user.id),
+                    request.text,
+                ),
+            )
         }
     }
 }
@@ -148,6 +193,20 @@ private fun Route.notificationRoutes(service: NotificationService, jwtService: J
             val user = jwtService.currentUser(call.principal())
             call.respond(service.list(parseUuid(user.id)))
         }
+        get("/unread-count") {
+            val user = jwtService.currentUser(call.principal())
+            call.respond(service.unreadCount(parseUuid(user.id)))
+        }
+        delete {
+            val user = jwtService.currentUser(call.principal())
+            service.deleteAll(parseUuid(user.id))
+            call.respond(HttpStatusCode.NoContent)
+        }
+        delete("/{id}") {
+            val user = jwtService.currentUser(call.principal())
+            service.delete(parseUuid(call.parameters["id"]!!), parseUuid(user.id))
+            call.respond(HttpStatusCode.NoContent)
+        }
         post("/read-all") {
             val user = jwtService.currentUser(call.principal())
             service.markAllRead(parseUuid(user.id))
@@ -178,8 +237,3 @@ private fun ApplicationCall.intQueryParameter(name: String): Int? {
 
 private suspend fun ApplicationCall.currentUser(jwtService: JwtService): UserDto =
     jwtService.currentUser(principal<JWTPrincipal>())
-
-private fun UserDto.requireAdmin(): UserDto {
-    if (!isAdministrator()) forbidden("Доступно только администраторам")
-    return this
-}

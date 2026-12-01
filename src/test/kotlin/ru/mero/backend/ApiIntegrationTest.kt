@@ -131,6 +131,25 @@ class ApiIntegrationTest {
         assertEquals(HttpStatusCode.OK, client.post("/api/v1/events/${event.id}/join") { bearer(second.token) }.status)
         assertEquals(HttpStatusCode.Conflict, client.post("/api/v1/events/${event.id}/join") { bearer(third.token) }.status)
 
+        val eventChatResponse = client.get("/api/v1/events/${event.id}/chat") { bearer(first.token) }
+        assertEquals(HttpStatusCode.OK, eventChatResponse.status)
+        val eventChat = eventChatResponse.body<EventChatDto>()
+        assertEquals(2, eventChat.participantsCount)
+        assertEquals(
+            HttpStatusCode.Forbidden,
+            client.get("/api/v1/events/${event.id}/chat") { bearer(third.token) }.status,
+        )
+        val eventMessage = client.post("/api/v1/events/${event.id}/chat/messages") {
+            bearer(first.token)
+            contentType(ContentType.Application.Json)
+            setBody(SendMessageRequest("Встречаемся у входа"))
+        }
+        assertEquals(HttpStatusCode.Created, eventMessage.status)
+        val eventMessages = client.get("/api/v1/events/${event.id}/chat/messages") { bearer(second.token) }
+        assertEquals("Встречаемся у входа", eventMessages.body<List<MessageDto>>().single().text)
+        assertEquals(HttpStatusCode.OK, client.get("/api/v1/events/${event.id}/chat") { bearer(admin.token) }.status)
+        assertTrue(client.get("/api/v1/chats") { bearer(first.token) }.body<List<ChatDto>>().isEmpty())
+
         val myEvents = client.get("/api/v1/users/me/events") { bearer(first.token) }
         assertEquals(HttpStatusCode.OK, myEvents.status)
         assertEquals(event.id, myEvents.body<List<EventDto>>().single().id)
@@ -169,6 +188,14 @@ class ApiIntegrationTest {
         assertEquals(0, client.get("/api/v1/chats") { bearer(second.token) }.body<List<ChatDto>>().single().unread)
 
         assertEquals(HttpStatusCode.NoContent, client.delete("/api/v1/events/${event.id}/join") { bearer(first.token) }.status)
+        assertEquals(
+            HttpStatusCode.Forbidden,
+            client.get("/api/v1/events/${event.id}/chat") { bearer(first.token) }.status,
+        )
+        assertEquals(
+            HttpStatusCode.Forbidden,
+            client.get("/api/v1/chats/${eventChat.id}/messages") { bearer(first.token) }.status,
+        )
         assertTrue(client.get("/api/v1/users/me/events") { bearer(first.token) }.body<List<EventDto>>().isEmpty())
         assertEquals(HttpStatusCode.OK, client.post("/api/v1/events/${event.id}/join") { bearer(third.token) }.status)
         assertEquals(HttpStatusCode.NoContent, client.delete("/api/v1/events/${event.id}/join") { bearer(third.token) }.status)

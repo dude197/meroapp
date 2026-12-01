@@ -3,6 +3,7 @@ package ru.mero.backend
 import org.jetbrains.exposed.sql.SqlExpressionBuilder.eq
 import org.jetbrains.exposed.sql.SqlExpressionBuilder.isNull
 import org.jetbrains.exposed.sql.SqlExpressionBuilder.plus
+import org.jetbrains.exposed.sql.SortOrder
 import org.jetbrains.exposed.sql.Transaction
 import org.jetbrains.exposed.sql.and
 import org.jetbrains.exposed.sql.count
@@ -83,6 +84,17 @@ class EventService {
         }
     }
 
+    suspend fun listForAdmin(status: EventStatus? = null): List<EventDto> = dbQuery {
+        val query = if (status == null) {
+            Events.selectAll()
+        } else {
+            Events.selectAll().where { Events.status eq status.name }
+        }
+        val rows = query.orderBy(Events.createdAt to SortOrder.DESC).toList()
+        val counts = participantCounts(rows.map { it[Events.id] })
+        rows.map { it.toEventDto(counts[it[Events.id]] ?: 0) }
+    }
+
     suspend fun getById(id: UUID): EventDto = dbQuery {
         val row = Events.selectAll().where { Events.id eq id }.singleOrNull() ?: notFound("Событие не найдено")
         row.toEventDto(participantCounts(listOf(id))[id] ?: 0)
@@ -117,6 +129,13 @@ class EventService {
                 it[createdAt] = now
                 it[updatedAt] = now
             }
+            createNotification(
+                userId = adminId,
+                title = "Событие создано",
+                body = data.title,
+                eventId = id,
+                createdAt = now,
+            )
             Events.selectAll().where { Events.id eq id }.single().toEventDto()
         }
     }
@@ -124,7 +143,7 @@ class EventService {
     suspend fun update(id: UUID, request: EventRequest): EventDto {
         val data = validate(request)
         return dbQuery {
-            Events.selectAll().where { Events.id eq id }.singleOrNull() ?: notFound("Событие не найдено")
+            val old = Events.selectAll().where { Events.id eq id }.singleOrNull() ?: notFound("Событие не найдено")
             val participants = participantCounts(listOf(id))[id] ?: 0
             if (request.maxParticipants in 1 until participants) {
                 conflict("Лимит участников меньше числа уже записанных: $participants")
@@ -150,13 +169,41 @@ class EventService {
                 it[ageMin] = request.ageMin
                 it[updatedAt] = Instant.now()
             }
+            val meaningfulChange = old[Events.title] != data.title ||
+                old[Events.description] != data.description ||
+                old[Events.address] != data.address ||
+                old[Events.startAt] != data.startAt ||
+                old[Events.endAt] != data.endAt ||
+                old[Events.lat] != request.lat ||
+                old[Events.lng] != request.lng ||
+                old[Events.status] != request.status.name
+            if (meaningfulChange) {
+                val participantIds = EventParticipants.selectAll().where {
+                    (EventParticipants.eventId eq id) and EventParticipants.leftAt.isNull()
+                }.map { it[EventParticipants.userId] }
+                val title = when (request.status) {
+                    EventStatus.cancelled -> "Событие отменено"
+                    EventStatus.finished -> "Событие завершено"
+                    else -> "Событие обновлено"
+                }
+                participantIds.forEach { participantId ->
+                    createNotification(participantId, title, data.title, id)
+                }
+            }
             Events.selectAll().where { Events.id eq id }.single().toEventDto(participants)
         }
     }
 
     suspend fun delete(id: UUID) = dbQuery {
-        val deleted = Events.deleteWhere { Events.id eq id }
-        if (deleted == 0) notFound("Событие не найдено")
+        val event = Events.selectAll().where { Events.id eq id }.singleOrNull()
+            ?: notFound("Событие не найдено")
+        val participantIds = EventParticipants.selectAll().where {
+            (EventParticipants.eventId eq id) and EventParticipants.leftAt.isNull()
+        }.map { it[EventParticipants.userId] }
+        participantIds.forEach { participantId ->
+            createNotification(participantId, "Событие удалено", event[Events.title])
+        }
+        Events.deleteWhere { Events.id eq id }
     }
 
     suspend fun join(eventId: UUID, userId: UUID): EventDto = dbQuery {
@@ -193,24 +240,27 @@ class EventService {
                     (EventParticipants.eventId eq eventId) and (EventParticipants.userId eq userId)
                 }) { it[leftAt] = null }
             }
-            Notifications.insert {
-                it[id] = UUID.randomUUID()
-                it[Notifications.userId] = userId
-                it[title] = "Вы идёте на событие!"
-                it[body] = event[Events.title]
-                it[Notifications.eventId] = eventId
-                it[createdAt] = now
-            }
+            createNotification(
+                userId = userId,
+                title = "Вы идёте на событие!",
+                body = event[Events.title],
+                eventId = eventId,
+                createdAt = now,
+            )
         }
         event.toEventDto(participants + if (isParticipating) 0 else 1)
     }
 
     suspend fun leave(eventId: UUID, userId: UUID) = dbQuery {
-        Events.selectAll().where { Events.id eq eventId }.singleOrNull() ?: notFound("Событие не найдено")
-        EventParticipants.update({
+        val event = Events.selectAll().where { Events.id eq eventId }.singleOrNull()
+            ?: notFound("Событие не найдено")
+        val updated = EventParticipants.update({
             (EventParticipants.eventId eq eventId) and
                 (EventParticipants.userId eq userId) and EventParticipants.leftAt.isNull()
         }) { it[leftAt] = Instant.now() }
+        if (updated > 0) {
+            createNotification(userId, "Запись отменена", event[Events.title], eventId)
+        }
     }
 
     suspend fun forUser(userId: UUID): List<EventDto> = dbQuery {

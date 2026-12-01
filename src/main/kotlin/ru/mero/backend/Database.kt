@@ -13,6 +13,7 @@ import org.jetbrains.exposed.sql.Transaction
 import org.jetbrains.exposed.sql.insertIgnore
 import org.jetbrains.exposed.sql.javatime.timestamp
 import org.jetbrains.exposed.sql.transactions.transaction
+import org.jetbrains.exposed.sql.update
 import java.time.Instant
 import java.util.UUID
 
@@ -85,6 +86,10 @@ object EventParticipants : Table("event_participants") {
 
 object Conversations : Table("conversations") {
     val id = uuid("id")
+    val eventId = uuid("event_id")
+        .references(Events.id, onDelete = ReferenceOption.CASCADE)
+        .nullable()
+        .uniqueIndex()
     val createdAt = timestamp("created_at")
     override val primaryKey = PrimaryKey(id)
 }
@@ -110,10 +115,20 @@ object Notifications : Table("notifications") {
     val userId = uuid("user_id").references(Users.id, onDelete = ReferenceOption.CASCADE)
     val title = varchar("title", 200)
     val body = text("body")
-    val eventId = uuid("event_id").references(Events.id, onDelete = ReferenceOption.CASCADE).nullable()
+    val eventId = uuid("event_id").references(Events.id, onDelete = ReferenceOption.SET_NULL).nullable()
     val isRead = bool("is_read").default(false)
     val createdAt = timestamp("created_at")
     override val primaryKey = PrimaryKey(id)
+}
+
+object GeocodingCache : Table("geocoding_cache") {
+    val key = varchar("cache_key", 64)
+    val address = text("address")
+    val city = varchar("city", 100).nullable()
+    val lat = double("lat").nullable()
+    val lng = double("lng").nullable()
+    val updatedAt = timestamp("updated_at")
+    override val primaryKey = PrimaryKey(key)
 }
 
 class DatabaseFactory(private val config: AppConfig) {
@@ -134,7 +149,7 @@ class DatabaseFactory(private val config: AppConfig) {
         dataSource = HikariDataSource(hikariConfig)
         Database.connect(dataSource)
         transaction {
-            SchemaUtils.create(
+            SchemaUtils.createMissingTablesAndColumns(
                 Users,
                 AuthSessions,
                 Events,
@@ -143,6 +158,7 @@ class DatabaseFactory(private val config: AppConfig) {
                 ConversationParticipants,
                 Messages,
                 Notifications,
+                GeocodingCache,
             )
             if (config.seedDemoAdmin) seedDemoAdmin()
         }
@@ -159,9 +175,12 @@ class DatabaseFactory(private val config: AppConfig) {
             it[lastName] = "Mero"
             it[avatar] = "test-account"
             it[city] = "Москва"
-            it[role] = UserRole.admin.name
+            it[role] = UserRole.superAdmin.name
             it[createdAt] = now
             it[updatedAt] = now
+        }
+        Users.update({ Users.phone eq "+79000000001" }) {
+            it[role] = UserRole.superAdmin.name
         }
     }
 

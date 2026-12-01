@@ -1,7 +1,11 @@
 package ru.mero.backend
 
+import at.favre.lib.crypto.bcrypt.BCrypt
 import org.jetbrains.exposed.sql.SortOrder
+import org.jetbrains.exposed.sql.SqlExpressionBuilder.eq
+import org.jetbrains.exposed.sql.SqlExpressionBuilder.isNull
 import org.jetbrains.exposed.sql.and
+import org.jetbrains.exposed.sql.deleteWhere
 import org.jetbrains.exposed.sql.selectAll
 import org.jetbrains.exposed.sql.update
 import java.time.Instant
@@ -34,6 +38,63 @@ class UserService {
                 body = "Вам назначена роль: $role",
             )
             Users.selectAll().where { Users.id eq targetId }.single().toUserDto()
+        }
+    }
+
+    suspend fun updateAccountStatus(current: UserDto, targetId: UUID, isBanned: Boolean): UserDto {
+        if (current.id == targetId.toString()) conflict("Нельзя заблокировать собственный аккаунт")
+        return dbQuery {
+            val target = Users.selectAll().where { Users.id eq targetId }.singleOrNull()
+                ?: notFound("Пользователь не найден")
+            val targetRole = UserRole.entries.find { it.name == target[Users.role] } ?: UserRole.user
+            if (current.role != UserRole.superAdmin &&
+                (current.role != UserRole.admin || targetRole !in setOf(UserRole.user, UserRole.moderator))
+            ) {
+                forbidden("Недостаточно прав для блокировки этого аккаунта")
+            }
+            Users.update({ Users.id eq targetId }) {
+                it[Users.isBanned] = isBanned
+                it[updatedAt] = Instant.now()
+            }
+            if (isBanned) {
+                AuthSessions.update({ AuthSessions.userId eq targetId }) { it[revokedAt] = Instant.now() }
+            }
+            createNotification(
+                targetId,
+                if (isBanned) "Аккаунт заблокирован" else "Аккаунт разблокирован",
+                if (isBanned) "Обратитесь к администратору" else "Доступ к аккаунту восстановлен",
+            )
+            Users.selectAll().where { Users.id eq targetId }.single().toUserDto()
+        }
+    }
+
+    suspend fun deleteAccount(id: UUID, request: DeleteAccountRequest) = dbQuery {
+        val user = Users.selectAll().where { Users.id eq id }.singleOrNull()
+            ?: notFound("Пользователь не найден")
+        val valid = BCrypt.verifyer().verify(request.password.toCharArray(), user[Users.passwordHash]).verified
+        if (!valid) unauthorized("Пароль указан неверно")
+        val now = Instant.now()
+        EventParticipants.update({
+            (EventParticipants.userId eq id) and EventParticipants.leftAt.isNull()
+        }) { it[leftAt] = now }
+        AuthSessions.update({ AuthSessions.userId eq id }) { it[revokedAt] = now }
+        Notifications.deleteWhere { Notifications.userId eq id }
+        Users.update({ Users.id eq id }) {
+            it[phone] = "del${UUID.randomUUID().toString().replace("-", "").take(16)}"
+            it[passwordHash] = UUID.randomUUID().toString()
+            it[email] = null
+            it[firstName] = "Удалённый"
+            it[lastName] = "пользователь"
+            it[avatar] = "user-male-circle--v2"
+            it[city] = null
+            it[bio] = null
+            it[age] = null
+            it[gender] = null
+            it[isVisible] = false
+            it[role] = UserRole.user.name
+            it[isActive] = false
+            it[isBanned] = true
+            it[updatedAt] = now
         }
     }
 

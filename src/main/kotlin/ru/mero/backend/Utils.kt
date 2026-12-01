@@ -35,6 +35,8 @@ fun ResultRow.toUserDto(): UserDto = UserDto(
     friends = this[Users.friends],
     isVisible = this[Users.isVisible],
     role = UserRole.entries.find { it.name == this[Users.role] } ?: UserRole.user,
+    isActive = this[Users.isActive],
+    isBanned = this[Users.isBanned],
 )
 
 fun UserDto.isAdministrator(): Boolean = role != UserRole.user

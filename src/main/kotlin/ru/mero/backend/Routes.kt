@@ -6,6 +6,7 @@ import io.ktor.server.auth.authenticate
 import io.ktor.server.auth.jwt.JWTPrincipal
 import io.ktor.server.auth.principal
 import io.ktor.server.request.receive
+import io.ktor.server.request.receiveMultipart
 import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.delete
@@ -24,6 +25,7 @@ fun Route.apiRoutes(
     chatService: ChatService,
     notificationService: NotificationService,
     timepadService: TimepadService,
+    avatarService: AvatarService,
 ) {
     route("/api/v1") {
         route("/auth") {
@@ -35,6 +37,13 @@ fun Route.apiRoutes(
                 val user = authService.login(call.receive())
                 call.respond(jwtService.issue(user))
             }
+            post("/forgot-password") {
+                call.respond(authService.forgotPassword(call.receive()))
+            }
+            post("/reset-password") {
+                authService.resetPassword(call.receive())
+                call.respond(HttpStatusCode.NoContent)
+            }
         }
         authenticate("auth-jwt") {
             post("/auth/logout") {
@@ -42,10 +51,30 @@ fun Route.apiRoutes(
                 jwtService.logout(call.principal())
                 call.respond(HttpStatusCode.NoContent)
             }
+            post("/auth/logout-all") {
+                val user = jwtService.currentUser(call.principal())
+                jwtService.logoutAll(parseUuid(user.id))
+                call.respond(HttpStatusCode.NoContent)
+            }
             get("/users/me") { call.respond(jwtService.currentUser(call.principal())) }
+            post("/users/me/change-password") {
+                val user = jwtService.currentUser(call.principal())
+                val sessionId = parseUuid(call.principal<JWTPrincipal>()?.jwtId ?: unauthorized())
+                authService.changePassword(parseUuid(user.id), sessionId, call.receive())
+                call.respond(HttpStatusCode.NoContent)
+            }
+            post("/users/me/avatar") {
+                val user = jwtService.currentUser(call.principal())
+                call.respond(avatarService.upload(parseUuid(user.id), call.receiveMultipart()))
+            }
             put("/users/me") {
                 val user = jwtService.currentUser(call.principal())
                 call.respond(userService.update(parseUuid(user.id), call.receive()))
+            }
+            delete("/users/me") {
+                val user = jwtService.currentUser(call.principal())
+                userService.deleteAccount(parseUuid(user.id), call.receive())
+                call.respond(HttpStatusCode.NoContent)
             }
             put("/users/{id}") {
                 val current = jwtService.currentUser(call.principal())
@@ -66,6 +95,12 @@ fun Route.apiRoutes(
                 val targetId = parseUuid(call.parameters["id"]!!)
                 val request = call.receive<UpdateRoleRequest>()
                 call.respond(userService.updateRole(targetId, parseUuid(current.id), request.role))
+            }
+            patch("/admin/users/{id}/status") {
+                val current = jwtService.currentUser(call.principal()).requireAccess(AccessPermission.MANAGE_USERS)
+                val targetId = parseUuid(call.parameters["id"]!!)
+                val request = call.receive<UpdateAccountStatusRequest>()
+                call.respond(userService.updateAccountStatus(current, targetId, request.isBanned))
             }
             get("/admin/events") {
                 jwtService.currentUser(call.principal()).requireAccess(AccessPermission.VIEW_ADMIN_EVENTS)

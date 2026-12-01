@@ -6,10 +6,17 @@ import com.auth0.jwt.JWTVerifier
 import com.auth0.jwt.algorithms.Algorithm
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.auth.jwt.JWTPrincipal
+import org.jetbrains.exposed.sql.SortOrder
+import org.jetbrains.exposed.sql.SqlExpressionBuilder.eq
+import org.jetbrains.exposed.sql.SqlExpressionBuilder.isNull
 import org.jetbrains.exposed.sql.and
+import org.jetbrains.exposed.sql.deleteWhere
+import org.jetbrains.exposed.sql.insert
 import org.jetbrains.exposed.sql.insertIgnore
 import org.jetbrains.exposed.sql.selectAll
 import org.jetbrains.exposed.sql.update
+import java.security.MessageDigest
+import java.security.SecureRandom
 import java.time.Instant
 import java.util.Date
 import java.util.UUID
@@ -69,10 +76,17 @@ class JwtService(private val config: AppConfig) {
             }
         }
     }
+
+    suspend fun logoutAll(userId: UUID) = dbQuery {
+        AuthSessions.update({ AuthSessions.userId eq userId }) {
+            it[revokedAt] = Instant.now()
+        }
+    }
 }
 
-class AuthService {
+class AuthService(private val config: AppConfig) {
     private val rateLimiter = LoginRateLimiter()
+    private val secureRandom = SecureRandom()
 
     suspend fun register(request: RegisterRequest): UserDto {
         val phone = normalizePhone(request.phone)
@@ -122,6 +136,93 @@ class AuthService {
         }
         rateLimiter.success(phone)
         return user.toUserDto()
+    }
+
+    suspend fun changePassword(userId: UUID, sessionId: UUID, request: ChangePasswordRequest) {
+        validatePassword(request.newPassword)
+        if (request.currentPassword == request.newPassword) badRequest("Новый пароль должен отличаться от текущего")
+        dbQuery {
+            val user = Users.selectAll().where { Users.id eq userId }.singleOrNull()
+                ?: notFound("Пользователь не найден")
+            val valid = BCrypt.verifyer().verify(
+                request.currentPassword.toCharArray(),
+                user[Users.passwordHash],
+            ).verified
+            if (!valid) unauthorized("Текущий пароль указан неверно")
+            Users.update({ Users.id eq userId }) {
+                it[passwordHash] = BCrypt.withDefaults().hashToString(12, request.newPassword.toCharArray())
+                it[updatedAt] = Instant.now()
+            }
+            AuthSessions.update({ (AuthSessions.userId eq userId) and (AuthSessions.id neq sessionId) }) {
+                it[revokedAt] = Instant.now()
+            }
+            createNotification(userId, "Пароль изменён", "Пароль вашего аккаунта был изменён")
+        }
+    }
+
+    suspend fun forgotPassword(request: ForgotPasswordRequest): ForgotPasswordResponse {
+        val phone = normalizePhone(request.phone)
+        val message = "Если аккаунт существует, код восстановления отправлен"
+        val code = String.format("%06d", secureRandom.nextInt(1_000_000))
+        return dbQuery {
+            val user = Users.selectAll().where { Users.phone eq phone }.singleOrNull()
+                ?: return@dbQuery ForgotPasswordResponse(message)
+            if (!user[Users.isActive] || user[Users.isBanned]) return@dbQuery ForgotPasswordResponse(message)
+            val userId = user[Users.id]
+            val now = Instant.now()
+            PasswordResetRequests.deleteWhere { PasswordResetRequests.userId eq userId }
+            PasswordResetRequests.insert {
+                it[id] = UUID.randomUUID()
+                it[PasswordResetRequests.userId] = userId
+                it[codeHash] = recoveryCodeHash(userId, code)
+                it[expiresAt] = now.plusSeconds(600)
+                it[createdAt] = now
+            }
+            ForgotPasswordResponse(
+                message = message,
+                debugCode = code.takeUnless { config.environment.equals("production", ignoreCase = true) },
+            )
+        }
+    }
+
+    suspend fun resetPassword(request: ResetPasswordRequest) {
+        val phone = normalizePhone(request.phone)
+        validatePassword(request.newPassword)
+        dbQuery {
+            val user = Users.selectAll().where { Users.phone eq phone }.singleOrNull()
+                ?: unauthorized("Неверный или истёкший код")
+            val userId = user[Users.id]
+            val reset = PasswordResetRequests.selectAll().where {
+                (PasswordResetRequests.userId eq userId) and PasswordResetRequests.usedAt.isNull()
+            }.orderBy(PasswordResetRequests.createdAt to SortOrder.DESC).firstOrNull()
+                ?: unauthorized("Неверный или истёкший код")
+            if (reset[PasswordResetRequests.expiresAt] <= Instant.now() || reset[PasswordResetRequests.attempts] >= 5) {
+                unauthorized("Неверный или истёкший код")
+            }
+            val expected = recoveryCodeHash(userId, request.code)
+            if (reset[PasswordResetRequests.codeHash] != expected) {
+                PasswordResetRequests.update({ PasswordResetRequests.id eq reset[PasswordResetRequests.id] }) {
+                    it[attempts] = reset[PasswordResetRequests.attempts] + 1
+                }
+                unauthorized("Неверный или истёкший код")
+            }
+            val now = Instant.now()
+            Users.update({ Users.id eq userId }) {
+                it[passwordHash] = BCrypt.withDefaults().hashToString(12, request.newPassword.toCharArray())
+                it[updatedAt] = now
+            }
+            PasswordResetRequests.update({ PasswordResetRequests.id eq reset[PasswordResetRequests.id] }) {
+                it[usedAt] = now
+            }
+            AuthSessions.update({ AuthSessions.userId eq userId }) { it[revokedAt] = now }
+            createNotification(userId, "Пароль восстановлен", "Пароль вашего аккаунта был изменён", createdAt = now)
+        }
+    }
+
+    private fun recoveryCodeHash(userId: UUID, code: String): String {
+        val input = "$userId:$code"
+        return MessageDigest.getInstance("SHA-256").digest(input.toByteArray())
+            .joinToString("") { "%02x".format(it) }
     }
 
     companion object {

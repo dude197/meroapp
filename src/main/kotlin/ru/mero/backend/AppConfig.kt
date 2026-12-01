@@ -19,6 +19,8 @@ data class AppConfig(
     val tokenTtlHours: Long = 168,
     val seedDemoAdmin: Boolean = true,
     val timepadToken: String? = null,
+    val environment: String = "development",
+    val uploadDirectory: String = "data/uploads",
 ) {
     init {
         require(port in 1..65535) { "PORT must be between 1 and 65535" }
@@ -56,6 +58,8 @@ data class AppConfig(
                 tokenTtlHours = env["TOKEN_TTL_HOURS"]?.toLongOrNull() ?: 168,
                 seedDemoAdmin = seedDemoAdmin,
                 timepadToken = timepadToken,
+                environment = environment,
+                uploadDirectory = env["UPLOAD_DIRECTORY"] ?: "data/uploads",
             )
         }
 

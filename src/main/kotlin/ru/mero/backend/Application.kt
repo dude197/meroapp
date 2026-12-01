@@ -71,13 +71,14 @@ fun Application.module(config: AppConfig = AppConfig.fromEnvironment()) {
     monitor.subscribe(ApplicationStopped) { database.close() }
 
     val jwtService = JwtService(config)
-    val authService = AuthService()
+    val authService = AuthService(config)
     val userService = UserService()
     val eventService = EventService()
     val chatService = ChatService()
     val eventChatService = EventChatService(chatService)
     val notificationService = NotificationService()
     val timepadService = TimepadService(config)
+    val avatarService = AvatarService(config)
     val openApiDocument = requireNotNull(Application::class.java.classLoader.getResource("openapi.yaml")).readText()
 
     install(ContentNegotiation) {
@@ -133,6 +134,7 @@ fun Application.module(config: AppConfig = AppConfig.fromEnvironment()) {
         get("/health") {
             call.respond(mapOf("status" to "ok", "service" to "mero-backend"))
         }
+        get("/uploads/{file}") { avatarService.serve(call) }
         get("/openapi.yaml") {
             call.respondText(openApiDocument, ContentType("application", "yaml"))
         }
@@ -159,6 +161,7 @@ fun Application.module(config: AppConfig = AppConfig.fromEnvironment()) {
             chatService,
             notificationService,
             timepadService,
+            avatarService,
         )
     }
 }

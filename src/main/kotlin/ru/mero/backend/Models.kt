@@ -23,6 +23,8 @@ data class UserDto(
     val friends: Int = 0,
     val isVisible: Boolean = true,
     val role: UserRole = UserRole.user,
+    val isActive: Boolean = true,
+    val isBanned: Boolean = false,
 )
 
 @Serializable
@@ -58,6 +60,24 @@ data class UpdateUserRequest(
 
 @Serializable
 data class UpdateRoleRequest(val role: UserRole)
+
+@Serializable
+data class ChangePasswordRequest(val currentPassword: String, val newPassword: String)
+
+@Serializable
+data class ForgotPasswordRequest(val phone: String)
+
+@Serializable
+data class ForgotPasswordResponse(val message: String, val debugCode: String? = null)
+
+@Serializable
+data class ResetPasswordRequest(val phone: String, val code: String, val newPassword: String)
+
+@Serializable
+data class UpdateAccountStatusRequest(val isBanned: Boolean)
+
+@Serializable
+data class DeleteAccountRequest(val password: String)
 
 @Serializable
 data class EventRequest(

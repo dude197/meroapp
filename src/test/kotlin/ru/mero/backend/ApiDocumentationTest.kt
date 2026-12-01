@@ -29,7 +29,13 @@ class ApiDocumentationTest {
         val expectedPaths = listOf(
             "/api/v1/auth/register:",
             "/api/v1/auth/login:",
+            "/api/v1/auth/forgot-password:",
+            "/api/v1/auth/reset-password:",
+            "/api/v1/auth/logout-all:",
             "/api/v1/users/me:",
+            "/api/v1/users/me/change-password:",
+            "/api/v1/users/me/avatar:",
+            "/api/v1/admin/users/{id}/status:",
             "/api/v1/admin/users/{id}/role:",
             "/api/v1/admin/events:",
             "/api/v1/events/{id}/join:",

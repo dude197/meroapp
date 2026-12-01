@@ -50,6 +50,17 @@ object AuthSessions : Table("auth_sessions") {
     override val primaryKey = PrimaryKey(id)
 }
 
+object PasswordResetRequests : Table("password_reset_requests") {
+    val id = uuid("id")
+    val userId = uuid("user_id").references(Users.id, onDelete = ReferenceOption.CASCADE)
+    val codeHash = varchar("code_hash", 64)
+    val expiresAt = timestamp("expires_at")
+    val attempts = integer("attempts").default(0)
+    val usedAt = timestamp("used_at").nullable()
+    val createdAt = timestamp("created_at")
+    override val primaryKey = PrimaryKey(id)
+}
+
 object Events : Table("events") {
     val id = uuid("id")
     val title = varchar("title", 200)
@@ -152,6 +163,7 @@ class DatabaseFactory(private val config: AppConfig) {
             SchemaUtils.createMissingTablesAndColumns(
                 Users,
                 AuthSessions,
+                PasswordResetRequests,
                 Events,
                 EventParticipants,
                 Conversations,

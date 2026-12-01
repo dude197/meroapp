@@ -5,6 +5,7 @@ import kotlinx.serialization.Serializable
 enum class UserRole { user, moderator, admin, superAdmin }
 enum class EventStatus { draft, active, cancelled, finished }
 enum class Gender { male, female, other, preferNotToSay }
+enum class ReportReason { spam, inappropriate, fake, other }
 
 @Serializable
 data class UserDto(
@@ -78,6 +79,54 @@ data class UpdateAccountStatusRequest(val isBanned: Boolean)
 
 @Serializable
 data class DeleteAccountRequest(val password: String)
+
+@Serializable
+data class FavoriteStatusResponse(val eventId: String, val isFavorite: Boolean)
+
+@Serializable
+data class ReviewRequest(val rating: Int, val comment: String? = null)
+
+@Serializable
+data class ReviewDto(
+    val id: String,
+    val eventId: String,
+    val userId: String,
+    val userName: String,
+    val rating: Int,
+    val comment: String?,
+    val createdAt: String,
+    val updatedAt: String,
+)
+
+@Serializable
+data class CreateReportRequest(
+    val reason: ReportReason,
+    val onUserId: String? = null,
+    val onEventId: String? = null,
+    val onMessageId: String? = null,
+    val comment: String? = null,
+)
+
+@Serializable
+data class UpdateReportRequest(val isResolved: Boolean)
+
+@Serializable
+data class ReportDto(
+    val id: String,
+    val fromUserId: String,
+    val onUserId: String?,
+    val onEventId: String?,
+    val onMessageId: String?,
+    val reason: ReportReason,
+    val comment: String?,
+    val isResolved: Boolean,
+    val resolvedByAdminId: String?,
+    val createdAt: String,
+    val resolvedAt: String?,
+)
+
+@Serializable
+data class WaitlistStatusDto(val eventId: String, val position: Int)
 
 @Serializable
 data class EventRequest(

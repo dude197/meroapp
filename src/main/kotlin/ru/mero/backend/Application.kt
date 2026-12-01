@@ -24,6 +24,13 @@ import io.ktor.server.response.respondBytes
 import io.ktor.server.response.respondText
 import io.ktor.server.routing.get
 import io.ktor.server.routing.routing
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import org.slf4j.LoggerFactory
 import org.slf4j.event.Level
@@ -68,17 +75,36 @@ fun main() {
 fun Application.module(config: AppConfig = AppConfig.fromEnvironment()) {
     val database = DatabaseFactory(config)
     database.init()
-    monitor.subscribe(ApplicationStopped) { database.close() }
+    val schedulerScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    monitor.subscribe(ApplicationStopped) {
+        schedulerScope.cancel()
+        database.close()
+    }
 
     val jwtService = JwtService(config)
     val authService = AuthService(config)
     val userService = UserService()
     val eventService = EventService()
+    val favoriteService = FavoriteService()
+    val reviewService = ReviewService()
+    val reportService = ReportService()
     val chatService = ChatService()
     val eventChatService = EventChatService(chatService)
     val notificationService = NotificationService()
     val timepadService = TimepadService(config)
     val avatarService = AvatarService(config)
+    if (config.schedulerEnabled) {
+        schedulerScope.launch {
+            while (isActive) {
+                try {
+                    eventService.processScheduledEvents()
+                } catch (error: Throwable) {
+                    applicationLogger.error("Scheduled event processing failed", error)
+                }
+                delay(60_000)
+            }
+        }
+    }
     val openApiDocument = requireNotNull(Application::class.java.classLoader.getResource("openapi.yaml")).readText()
 
     install(ContentNegotiation) {
@@ -157,6 +183,9 @@ fun Application.module(config: AppConfig = AppConfig.fromEnvironment()) {
             jwtService,
             userService,
             eventService,
+            favoriteService,
+            reviewService,
+            reportService,
             eventChatService,
             chatService,
             notificationService,

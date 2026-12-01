@@ -6,6 +6,7 @@ enum class AccessPermission {
     DELETE_EVENTS,
     MANAGE_USERS,
     MANAGE_ROLES,
+    MODERATE_REPORTS,
 }
 
 fun UserDto.hasAccess(permission: AccessPermission): Boolean = when (role) {
@@ -13,6 +14,7 @@ fun UserDto.hasAccess(permission: AccessPermission): Boolean = when (role) {
     UserRole.moderator -> permission in setOf(
         AccessPermission.VIEW_ADMIN_EVENTS,
         AccessPermission.MANAGE_EVENTS,
+        AccessPermission.MODERATE_REPORTS,
     )
     UserRole.admin -> permission != AccessPermission.MANAGE_ROLES
     UserRole.superAdmin -> true
@@ -26,6 +28,7 @@ fun UserDto.requireAccess(permission: AccessPermission): UserDto {
             AccessPermission.DELETE_EVENTS -> "удалять события"
             AccessPermission.MANAGE_USERS -> "управлять пользователями"
             AccessPermission.MANAGE_ROLES -> "назначать роли"
+            AccessPermission.MODERATE_REPORTS -> "рассматривать жалобы"
         }
         forbidden("Роль $role не позволяет $action")
     }

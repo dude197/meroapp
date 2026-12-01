@@ -170,6 +170,7 @@ class AccountManagementTest {
         jwtSecret = "mero-account-management-test-secret-long",
         seedDemoAdmin = true,
         uploadDirectory = uploadDirectory,
+        schedulerEnabled = false,
     )
 
     private suspend fun HttpClient.register(): AuthResponse {

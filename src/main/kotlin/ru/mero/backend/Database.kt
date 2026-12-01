@@ -132,6 +132,55 @@ object Notifications : Table("notifications") {
     override val primaryKey = PrimaryKey(id)
 }
 
+object Favorites : Table("favorites") {
+    val userId = uuid("user_id").references(Users.id, onDelete = ReferenceOption.CASCADE)
+    val eventId = uuid("event_id").references(Events.id, onDelete = ReferenceOption.CASCADE)
+    val createdAt = timestamp("created_at")
+    override val primaryKey = PrimaryKey(userId, eventId)
+}
+
+object Reviews : Table("reviews") {
+    val id = uuid("id")
+    val eventId = uuid("event_id").references(Events.id, onDelete = ReferenceOption.CASCADE)
+    val userId = uuid("user_id").references(Users.id, onDelete = ReferenceOption.CASCADE)
+    val rating = integer("rating")
+    val comment = text("comment").nullable()
+    val createdAt = timestamp("created_at")
+    val updatedAt = timestamp("updated_at")
+    override val primaryKey = PrimaryKey(id)
+    init { uniqueIndex(eventId, userId) }
+}
+
+object Reports : Table("reports") {
+    val id = uuid("id")
+    val fromUserId = uuid("from_user_id").references(Users.id, onDelete = ReferenceOption.CASCADE)
+    val onUserId = uuid("on_user_id").references(Users.id, onDelete = ReferenceOption.CASCADE).nullable()
+    val onEventId = uuid("on_event_id").references(Events.id, onDelete = ReferenceOption.CASCADE).nullable()
+    val onMessageId = uuid("on_message_id").references(Messages.id, onDelete = ReferenceOption.CASCADE).nullable()
+    val reason = varchar("reason", 30)
+    val comment = text("comment").nullable()
+    val isResolved = bool("is_resolved").default(false)
+    val resolvedByAdminId = uuid("resolved_by_admin_id").references(Users.id, onDelete = ReferenceOption.SET_NULL).nullable()
+    val createdAt = timestamp("created_at")
+    val resolvedAt = timestamp("resolved_at").nullable()
+    override val primaryKey = PrimaryKey(id)
+}
+
+object WaitlistEntries : Table("waitlist_entries") {
+    val eventId = uuid("event_id").references(Events.id, onDelete = ReferenceOption.CASCADE)
+    val userId = uuid("user_id").references(Users.id, onDelete = ReferenceOption.CASCADE)
+    val createdAt = timestamp("created_at")
+    override val primaryKey = PrimaryKey(eventId, userId)
+}
+
+object EventReminders : Table("event_reminders") {
+    val eventId = uuid("event_id").references(Events.id, onDelete = ReferenceOption.CASCADE)
+    val userId = uuid("user_id").references(Users.id, onDelete = ReferenceOption.CASCADE)
+    val type = varchar("type", 10)
+    val sentAt = timestamp("sent_at")
+    override val primaryKey = PrimaryKey(eventId, userId, type)
+}
+
 object GeocodingCache : Table("geocoding_cache") {
     val key = varchar("cache_key", 64)
     val address = text("address")
@@ -170,6 +219,11 @@ class DatabaseFactory(private val config: AppConfig) {
                 ConversationParticipants,
                 Messages,
                 Notifications,
+                Favorites,
+                Reviews,
+                Reports,
+                WaitlistEntries,
+                EventReminders,
                 GeocodingCache,
             )
             if (config.seedDemoAdmin) seedDemoAdmin()

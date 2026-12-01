@@ -286,6 +286,7 @@ class ApiIntegrationTest {
         databaseUrl = "jdbc:h2:mem:${UUID.randomUUID()};MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1",
         jwtSecret = "mero-test-secret-that-is-long-enough-for-hmac",
         seedDemoAdmin = true,
+        schedulerEnabled = false,
     )
 
     private suspend fun HttpClient.register(phone: String, firstName: String): AuthResponse {

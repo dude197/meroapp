@@ -562,6 +562,149 @@ paths:
             image/jpeg: {}
             image/webp: {}
         '404': {$ref: '#/components/responses/NotFound'}
+  /api/v1/events/{id}/favorite:
+    parameters:
+      - {$ref: '#/components/parameters/EventId'}
+    post:
+      tags: [Events]
+      summary: Добавить событие в избранное
+      responses:
+        '200': {$ref: '#/components/responses/FavoriteStatus'}
+        '404': {$ref: '#/components/responses/NotFound'}
+    delete:
+      tags: [Events]
+      summary: Удалить событие из избранного
+      responses:
+        '200': {$ref: '#/components/responses/FavoriteStatus'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /api/v1/events/{id}/waitlist:
+    parameters:
+      - {$ref: '#/components/parameters/EventId'}
+    post:
+      tags: [Events]
+      summary: Встать в лист ожидания полного события
+      responses:
+        '201': {$ref: '#/components/responses/WaitlistStatus'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {$ref: '#/components/responses/Conflict'}
+    delete:
+      tags: [Events]
+      summary: Покинуть лист ожидания
+      responses:
+        '204': {description: Запись в листе ожидания удалена}
+  /api/v1/events/{id}/reviews:
+    parameters:
+      - {$ref: '#/components/parameters/EventId'}
+    get:
+      tags: [Events]
+      summary: Отзывы о событии
+      responses:
+        '200':
+          description: Отзывы
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: '#/components/schemas/Review'}}
+    post:
+      tags: [Events]
+      summary: Создать или обновить свой отзыв после посещения
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ReviewRequest'}
+      responses:
+        '201':
+          description: Отзыв
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Review'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {$ref: '#/components/responses/Conflict'}
+  /api/v1/users/me/favorites:
+    get:
+      tags: [Users]
+      summary: Избранные события
+      responses:
+        '200':
+          description: Избранное
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: '#/components/schemas/Event'}}
+  /api/v1/users/me/reviews/{reviewId}:
+    delete:
+      tags: [Users]
+      summary: Удалить свой отзыв
+      parameters:
+        - name: reviewId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        '204': {description: Отзыв удалён}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /api/v1/reports:
+    post:
+      tags: [Events]
+      summary: Пожаловаться на пользователя, событие или сообщение
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CreateReportRequest'}
+      responses:
+        '201':
+          description: Жалоба
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Report'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '404': {$ref: '#/components/responses/NotFound'}
+    get:
+      tags: [Events]
+      summary: Мои жалобы
+      responses:
+        '200':
+          description: Жалобы текущего пользователя
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: '#/components/schemas/Report'}}
+  /api/v1/admin/reports:
+    get:
+      tags: [Admin]
+      summary: Очередь жалоб для модераторов
+      parameters:
+        - name: isResolved
+          in: query
+          schema: {type: boolean}
+      responses:
+        '200':
+          description: Жалобы
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: '#/components/schemas/Report'}}
+        '403': {$ref: '#/components/responses/Forbidden'}
+  /api/v1/admin/reports/{id}:
+    patch:
+      tags: [Admin]
+      summary: Отметить жалобу рассмотренной или вернуть в очередь
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/UpdateReportRequest'}
+      responses:
+        '200':
+          description: Обновлённая жалоба
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Report'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
 components:
   securitySchemes:
     bearerAuth:
@@ -590,6 +733,16 @@ components:
       required: true
       schema: {type: string, format: uuid}
   responses:
+    FavoriteStatus:
+      description: Состояние избранного
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/FavoriteStatus'}
+    WaitlistStatus:
+      description: Позиция в листе ожидания
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/WaitlistStatus'}
     AuthSuccess:
       description: Пользователь и JWT
       content:
@@ -817,6 +970,68 @@ components:
         eventId: {type: string, format: uuid, nullable: true}
         isRead: {type: boolean}
         createdAt: {type: string, format: date-time}
+    FavoriteStatus:
+      type: object
+      required: [eventId, isFavorite]
+      properties:
+        eventId: {type: string, format: uuid}
+        isFavorite: {type: boolean}
+    WaitlistStatus:
+      type: object
+      required: [eventId, position]
+      properties:
+        eventId: {type: string, format: uuid}
+        position: {type: integer, minimum: 1}
+    ReviewRequest:
+      type: object
+      required: [rating]
+      properties:
+        rating: {type: integer, minimum: 1, maximum: 5}
+        comment: {type: string, maxLength: 1000, nullable: true}
+    Review:
+      type: object
+      required: [id, eventId, userId, userName, rating, createdAt, updatedAt]
+      properties:
+        id: {type: string, format: uuid}
+        eventId: {type: string, format: uuid}
+        userId: {type: string, format: uuid}
+        userName: {type: string}
+        rating: {type: integer}
+        comment: {type: string, nullable: true}
+        createdAt: {type: string, format: date-time}
+        updatedAt: {type: string, format: date-time}
+    ReportReason:
+      type: string
+      enum: [spam, inappropriate, fake, other]
+    CreateReportRequest:
+      type: object
+      required: [reason]
+      properties:
+        reason: {$ref: '#/components/schemas/ReportReason'}
+        onUserId: {type: string, format: uuid, nullable: true}
+        onEventId: {type: string, format: uuid, nullable: true}
+        onMessageId: {type: string, format: uuid, nullable: true}
+        comment: {type: string, maxLength: 2000, nullable: true}
+    UpdateReportRequest:
+      type: object
+      required: [isResolved]
+      properties:
+        isResolved: {type: boolean}
+    Report:
+      type: object
+      required: [id, fromUserId, reason, isResolved, createdAt]
+      properties:
+        id: {type: string, format: uuid}
+        fromUserId: {type: string, format: uuid}
+        onUserId: {type: string, format: uuid, nullable: true}
+        onEventId: {type: string, format: uuid, nullable: true}
+        onMessageId: {type: string, format: uuid, nullable: true}
+        reason: {$ref: '#/components/schemas/ReportReason'}
+        comment: {type: string, nullable: true}
+        isResolved: {type: boolean}
+        resolvedByAdminId: {type: string, format: uuid, nullable: true}
+        createdAt: {type: string, format: date-time}
+        resolvedAt: {type: string, format: date-time, nullable: true}
     UnreadCount:
       type: object
       required: [count]

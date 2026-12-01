@@ -21,6 +21,9 @@ fun Route.apiRoutes(
     jwtService: JwtService,
     userService: UserService,
     eventService: EventService,
+    favoriteService: FavoriteService,
+    reviewService: ReviewService,
+    reportService: ReportService,
     eventChatService: EventChatService,
     chatService: ChatService,
     notificationService: NotificationService,
@@ -86,6 +89,15 @@ fun Route.apiRoutes(
                 val user = jwtService.currentUser(call.principal())
                 call.respond(eventService.forUser(parseUuid(user.id)))
             }
+            get("/users/me/favorites") {
+                val user = jwtService.currentUser(call.principal())
+                call.respond(favoriteService.list(parseUuid(user.id)))
+            }
+            delete("/users/me/reviews/{reviewId}") {
+                val user = jwtService.currentUser(call.principal())
+                reviewService.delete(parseUuid(call.parameters["reviewId"]!!), parseUuid(user.id))
+                call.respond(HttpStatusCode.NoContent)
+            }
             get("/admin/users") {
                 jwtService.currentUser(call.principal()).requireAccess(AccessPermission.MANAGE_USERS)
                 call.respond(userService.getAll())
@@ -114,7 +126,28 @@ fun Route.apiRoutes(
                 jwtService.currentUser(call.principal())
                 call.respond(timepadService.fetchEvents())
             }
-            eventRoutes(eventService, eventChatService, jwtService)
+            post("/reports") {
+                val user = jwtService.currentUser(call.principal())
+                call.respond(
+                    HttpStatusCode.Created,
+                    reportService.create(parseUuid(user.id), call.receive()),
+                )
+            }
+            get("/reports") {
+                val user = jwtService.currentUser(call.principal())
+                call.respond(reportService.own(parseUuid(user.id)))
+            }
+            get("/admin/reports") {
+                jwtService.currentUser(call.principal()).requireAccess(AccessPermission.MODERATE_REPORTS)
+                val resolved = call.booleanQueryParameter("isResolved")
+                call.respond(reportService.list(resolved))
+            }
+            patch("/admin/reports/{id}") {
+                val admin = jwtService.currentUser(call.principal()).requireAccess(AccessPermission.MODERATE_REPORTS)
+                val request = call.receive<UpdateReportRequest>()
+                call.respond(reportService.update(parseUuid(call.parameters["id"]!!), parseUuid(admin.id), request.isResolved))
+            }
+            eventRoutes(eventService, favoriteService, reviewService, eventChatService, jwtService)
             chatRoutes(chatService, jwtService)
             notificationRoutes(notificationService, jwtService)
         }
@@ -123,6 +156,8 @@ fun Route.apiRoutes(
 
 private fun Route.eventRoutes(
     service: EventService,
+    favoriteService: FavoriteService,
+    reviewService: ReviewService,
     eventChatService: EventChatService,
     jwtService: JwtService,
 ) {
@@ -169,6 +204,37 @@ private fun Route.eventRoutes(
             val user = jwtService.currentUser(call.principal())
             service.leave(parseUuid(call.parameters["id"]!!), parseUuid(user.id))
             call.respond(HttpStatusCode.NoContent)
+        }
+        post("/{id}/favorite") {
+            val user = jwtService.currentUser(call.principal())
+            call.respond(favoriteService.add(parseUuid(call.parameters["id"]!!), parseUuid(user.id)))
+        }
+        delete("/{id}/favorite") {
+            val user = jwtService.currentUser(call.principal())
+            call.respond(favoriteService.remove(parseUuid(call.parameters["id"]!!), parseUuid(user.id)))
+        }
+        post("/{id}/waitlist") {
+            val user = jwtService.currentUser(call.principal())
+            call.respond(
+                HttpStatusCode.Created,
+                service.joinWaitlist(parseUuid(call.parameters["id"]!!), parseUuid(user.id)),
+            )
+        }
+        delete("/{id}/waitlist") {
+            val user = jwtService.currentUser(call.principal())
+            service.leaveWaitlist(parseUuid(call.parameters["id"]!!), parseUuid(user.id))
+            call.respond(HttpStatusCode.NoContent)
+        }
+        get("/{id}/reviews") {
+            jwtService.currentUser(call.principal())
+            call.respond(reviewService.list(parseUuid(call.parameters["id"]!!)))
+        }
+        post("/{id}/reviews") {
+            val user = jwtService.currentUser(call.principal())
+            call.respond(
+                HttpStatusCode.Created,
+                reviewService.upsert(parseUuid(call.parameters["id"]!!), parseUuid(user.id), call.receive()),
+            )
         }
         get("/{id}/chat") {
             val user = jwtService.currentUser(call.principal())

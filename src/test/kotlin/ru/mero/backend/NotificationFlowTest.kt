@@ -114,6 +114,7 @@ class NotificationFlowTest {
         databaseUrl = "jdbc:h2:mem:${UUID.randomUUID()};MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1",
         jwtSecret = "mero-notification-test-secret-long-enough",
         seedDemoAdmin = true,
+        schedulerEnabled = false,
     )
 
     private fun io.ktor.client.request.HttpRequestBuilder.bearer(token: String) {

@@ -2,6 +2,7 @@ package ru.mero.backend
 
 import org.jetbrains.exposed.sql.SqlExpressionBuilder.eq
 import org.jetbrains.exposed.sql.SqlExpressionBuilder.isNull
+import org.jetbrains.exposed.sql.SqlExpressionBuilder.isNotNull
 import org.jetbrains.exposed.sql.SqlExpressionBuilder.plus
 import org.jetbrains.exposed.sql.SortOrder
 import org.jetbrains.exposed.sql.Transaction
@@ -10,6 +11,7 @@ import org.jetbrains.exposed.sql.count
 import org.jetbrains.exposed.sql.deleteWhere
 import org.jetbrains.exposed.sql.insert
 import org.jetbrains.exposed.sql.insertIgnore
+import org.jetbrains.exposed.sql.or
 import org.jetbrains.exposed.sql.selectAll
 import org.jetbrains.exposed.sql.update
 import java.math.BigDecimal
@@ -143,7 +145,7 @@ class EventService {
     suspend fun update(id: UUID, request: EventRequest): EventDto {
         val data = validate(request)
         return dbQuery {
-            val old = Events.selectAll().where { Events.id eq id }.singleOrNull() ?: notFound("Событие не найдено")
+            val old = Events.selectAll().where { Events.id eq id }.forUpdate().singleOrNull() ?: notFound("Событие не найдено")
             val participants = participantCounts(listOf(id))[id] ?: 0
             if (request.maxParticipants in 1 until participants) {
                 conflict("Лимит участников меньше числа уже записанных: $participants")
@@ -190,7 +192,9 @@ class EventService {
                     createNotification(participantId, title, data.title, id)
                 }
             }
-            Events.selectAll().where { Events.id eq id }.single().toEventDto(participants)
+            if (request.maxParticipants == 0 || request.maxParticipants > participants) promoteWaitlist(id)
+            val updatedParticipants = participantCounts(listOf(id))[id] ?: 0
+            Events.selectAll().where { Events.id eq id }.single().toEventDto(updatedParticipants)
         }
     }
 
@@ -240,6 +244,9 @@ class EventService {
                     (EventParticipants.eventId eq eventId) and (EventParticipants.userId eq userId)
                 }) { it[leftAt] = null }
             }
+            WaitlistEntries.deleteWhere {
+                (WaitlistEntries.eventId eq eventId) and (WaitlistEntries.userId eq userId)
+            }
             createNotification(
                 userId = userId,
                 title = "Вы идёте на событие!",
@@ -252,7 +259,7 @@ class EventService {
     }
 
     suspend fun leave(eventId: UUID, userId: UUID) = dbQuery {
-        val event = Events.selectAll().where { Events.id eq eventId }.singleOrNull()
+        val event = Events.selectAll().where { Events.id eq eventId }.forUpdate().singleOrNull()
             ?: notFound("Событие не найдено")
         val updated = EventParticipants.update({
             (EventParticipants.eventId eq eventId) and
@@ -260,7 +267,85 @@ class EventService {
         }) { it[leftAt] = Instant.now() }
         if (updated > 0) {
             createNotification(userId, "Запись отменена", event[Events.title], eventId)
+            promoteWaitlist(eventId)
         }
+    }
+
+    suspend fun joinWaitlist(eventId: UUID, userId: UUID): WaitlistStatusDto = dbQuery {
+        val event = Events.selectAll().where { Events.id eq eventId }.forUpdate().singleOrNull()
+            ?: notFound("Событие не найдено")
+        if (event[Events.status] != EventStatus.active.name) conflict("Лист ожидания недоступен")
+        val effectiveEnd = event[Events.endAt] ?: event[Events.startAt].plus(6, ChronoUnit.HOURS)
+        if (!effectiveEnd.isAfter(Instant.now())) conflict("Событие уже завершилось")
+        val ageMin = event[Events.ageMin]
+        if (ageMin > 0) {
+            val age = Users.selectAll().where { Users.id eq userId }.single()[Users.age]
+                ?: conflict("Укажите возраст в профиле перед записью на событие")
+            if (age < ageMin) forbidden("Минимальный возраст участника — $ageMin лет")
+        }
+        val participation = EventParticipants.selectAll().where {
+            (EventParticipants.eventId eq eventId) and
+                (EventParticipants.userId eq userId) and EventParticipants.leftAt.isNull()
+        }.singleOrNull()
+        if (participation != null) conflict("Вы уже записаны на событие")
+        val participants = participantCounts(listOf(eventId))[eventId] ?: 0
+        if (event[Events.maxParticipants] == 0 || participants < event[Events.maxParticipants]) {
+            conflict("На событие есть свободные места, используйте обычную запись")
+        }
+        WaitlistEntries.insertIgnore {
+            it[WaitlistEntries.eventId] = eventId
+            it[WaitlistEntries.userId] = userId
+            it[createdAt] = Instant.now()
+        }
+        waitlistStatus(eventId, userId)
+    }
+
+    suspend fun leaveWaitlist(eventId: UUID, userId: UUID) = dbQuery {
+        Events.selectAll().where { Events.id eq eventId }.singleOrNull() ?: notFound("Событие не найдено")
+        WaitlistEntries.deleteWhere {
+            (WaitlistEntries.eventId eq eventId) and (WaitlistEntries.userId eq userId)
+        }
+    }
+
+    private fun Transaction.promoteWaitlist(eventId: UUID) {
+        val event = Events.selectAll().where { Events.id eq eventId }.forUpdate().singleOrNull() ?: return
+        if (event[Events.status] != EventStatus.active.name) return
+        while (true) {
+            val participants = participantCounts(listOf(eventId))[eventId] ?: 0
+            val capacity = event[Events.maxParticipants]
+            if (capacity > 0 && participants >= capacity) return
+            val next = WaitlistEntries.selectAll().where { WaitlistEntries.eventId eq eventId }
+                .orderBy(WaitlistEntries.createdAt to SortOrder.ASC).firstOrNull() ?: return
+            val userId = next[WaitlistEntries.userId]
+            val now = Instant.now()
+            val participation = EventParticipants.selectAll().where {
+                (EventParticipants.eventId eq eventId) and (EventParticipants.userId eq userId)
+            }.singleOrNull()
+            if (participation == null) {
+                EventParticipants.insert {
+                    it[EventParticipants.eventId] = eventId
+                    it[EventParticipants.userId] = userId
+                    it[createdAt] = now
+                }
+                Users.update({ Users.id eq userId }) { it[Users.meetings] = Users.meetings + 1 }
+            } else {
+                EventParticipants.update({
+                    (EventParticipants.eventId eq eventId) and (EventParticipants.userId eq userId)
+                }) { it[leftAt] = null }
+            }
+            WaitlistEntries.deleteWhere {
+                (WaitlistEntries.eventId eq eventId) and (WaitlistEntries.userId eq userId)
+            }
+            createNotification(userId, "Место освободилось", event[Events.title], eventId, now)
+        }
+    }
+
+    private fun Transaction.waitlistStatus(eventId: UUID, userId: UUID): WaitlistStatusDto {
+        val entries = WaitlistEntries.selectAll().where { WaitlistEntries.eventId eq eventId }
+            .orderBy(WaitlistEntries.createdAt to SortOrder.ASC).toList()
+        val position = entries.indexOfFirst { it[WaitlistEntries.userId] == userId }
+        if (position < 0) notFound("Вы не находитесь в листе ожидания")
+        return WaitlistStatusDto(eventId.toString(), position + 1)
     }
 
     suspend fun forUser(userId: UUID): List<EventDto> = dbQuery {
@@ -270,6 +355,67 @@ class EventService {
             .toList()
         val counts = participantCounts(rows.map { it[Events.id] })
         rows.map { it.toEventDto(counts[it[Events.id]] ?: 0) }
+    }
+
+    suspend fun processScheduledEvents(now: Instant = Instant.now()) = dbQuery {
+        val finished = Events.selectAll().where {
+            (Events.status eq EventStatus.active.name) and (
+                (Events.endAt.isNotNull() and (Events.endAt lessEq now)) or
+                    (Events.endAt.isNull() and (Events.startAt lessEq now.minus(6, ChronoUnit.HOURS)))
+                )
+        }.toList()
+        finished.forEach { event ->
+            val eventId = event[Events.id]
+            Events.update({ Events.id eq eventId }) {
+                it[status] = EventStatus.finished.name
+                it[updatedAt] = now
+            }
+            EventParticipants.selectAll().where {
+                (EventParticipants.eventId eq eventId) and EventParticipants.leftAt.isNull()
+            }.forEach { participant ->
+                createNotification(
+                    participant[EventParticipants.userId],
+                    "Событие завершено",
+                    event[Events.title],
+                    eventId,
+                    now,
+                )
+            }
+            WaitlistEntries.deleteWhere { WaitlistEntries.eventId eq eventId }
+        }
+
+        val registrations = (EventParticipants innerJoin Events).selectAll().where {
+            EventParticipants.leftAt.isNull() and (Events.status eq EventStatus.active.name)
+        }.toList()
+        registrations.forEach { registration ->
+            val untilStart = java.time.Duration.between(now, registration[Events.startAt])
+            val reminder = when {
+                !untilStart.isNegative && untilStart <= java.time.Duration.ofHours(1) ->
+                    "hour" to "Событие начнётся в течение часа"
+                !untilStart.isNegative && untilStart <= java.time.Duration.ofHours(24) ->
+                    "day" to "Событие начнётся в течение суток"
+                else -> null
+            }
+            if (reminder != null) {
+                val eventId = registration[Events.id]
+                val userId = registration[EventParticipants.userId]
+                val inserted = EventReminders.insertIgnore {
+                    it[EventReminders.eventId] = eventId
+                    it[EventReminders.userId] = userId
+                    it[type] = reminder.first
+                    it[sentAt] = now
+                }
+                if (inserted.insertedCount > 0) {
+                    createNotification(
+                        userId,
+                        "Напоминание о событии",
+                        "${registration[Events.title]} — ${reminder.second}",
+                        eventId,
+                        now,
+                    )
+                }
+            }
+        }
     }
 
     private fun Transaction.participantCounts(ids: List<UUID>): Map<UUID, Int> {

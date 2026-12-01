@@ -21,6 +21,7 @@ data class AppConfig(
     val timepadToken: String? = null,
     val environment: String = "development",
     val uploadDirectory: String = "data/uploads",
+    val schedulerEnabled: Boolean = true,
 ) {
     init {
         require(port in 1..65535) { "PORT must be between 1 and 65535" }
@@ -60,6 +61,7 @@ data class AppConfig(
                 timepadToken = timepadToken,
                 environment = environment,
                 uploadDirectory = env["UPLOAD_DIRECTORY"] ?: "data/uploads",
+                schedulerEnabled = env["SCHEDULER_ENABLED"]?.toBooleanStrictOrNull() ?: true,
             )
         }
 

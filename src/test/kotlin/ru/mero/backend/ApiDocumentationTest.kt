@@ -18,6 +18,7 @@ class ApiDocumentationTest {
                     databaseUrl = "jdbc:h2:mem:${UUID.randomUUID()};MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1",
                     jwtSecret = "mero-documentation-test-secret-long-enough",
                     seedDemoAdmin = false,
+                    schedulerEnabled = false,
                 ),
             )
         }
@@ -42,6 +43,13 @@ class ApiDocumentationTest {
             "/api/v1/events/{id}/chat/messages:",
             "/api/v1/chats/{id}/messages:",
             "/api/v1/notifications/unread-count:",
+            "/api/v1/events/{id}/favorite:",
+            "/api/v1/events/{id}/waitlist:",
+            "/api/v1/events/{id}/reviews:",
+            "/api/v1/users/me/favorites:",
+            "/api/v1/reports:",
+            "/api/v1/admin/reports:",
+            "/api/v1/admin/reports/{id}:",
             "/api/v1/external/timepad/events:",
         )
         expectedPaths.forEach { path -> assertTrue(yaml.contains(path), "OpenAPI не содержит $path") }

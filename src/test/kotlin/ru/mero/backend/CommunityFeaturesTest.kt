@@ -62,12 +62,19 @@ class CommunityFeaturesTest {
                 setBody(ReviewRequest(5, "Досрочно"))
             }.status,
         )
+        val finishedAt = Instant.now()
         assertEquals(
             HttpStatusCode.OK,
             client.put("/api/v1/events/${event.id}") {
                 bearer(admin.token)
                 contentType(ContentType.Application.Json)
-                setBody(request.copy(status = EventStatus.finished))
+                setBody(
+                    request.copy(
+                        startAt = finishedAt.minus(2, ChronoUnit.HOURS).toString(),
+                        endAt = finishedAt.minus(1, ChronoUnit.HOURS).toString(),
+                        status = EventStatus.finished,
+                    ),
+                )
             }.status,
         )
         assertEquals(
@@ -85,6 +92,7 @@ class CommunityFeaturesTest {
         }
         assertEquals(HttpStatusCode.Created, review.status)
         val reviewId = review.body<ReviewDto>().id
+        assertEquals("Участник", review.body<ReviewDto>().userName)
         assertEquals(5.0, client.get("/api/v1/users/me") { bearer(admin.token) }.body<UserDto>().rating)
         assertEquals("Участник", client.get("/api/v1/events/${event.id}/reviews") { bearer(user.token) }.body<List<ReviewDto>>().single().userName)
 

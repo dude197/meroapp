@@ -44,6 +44,12 @@ data class AppConfig(
             }
             val seedDemoAdmin = env["SEED_DEMO_ADMIN"]?.toBooleanStrictOrNull() ?: !isProduction
             val timepadToken = env["TIMEPAD_TOKEN"] ?: readLocalTimepadToken()
+            if (isProduction && !databaseUrl.startsWith("jdbc:postgresql:")) {
+                error("DATABASE_URL must use PostgreSQL in production")
+            }
+            if (isProduction && env["DATABASE_PASSWORD"].isNullOrBlank()) {
+                error("DATABASE_PASSWORD must be configured in production")
+            }
             if (isProduction && seedDemoAdmin) {
                 error("SEED_DEMO_ADMIN cannot be enabled in production")
             }

@@ -39,13 +39,18 @@ class AvatarService(config: AppConfig) {
                 }
             }
             val file = saved ?: badRequest("Добавьте файл изображения")
-            return dbQuery {
+            val previousAvatar = dbQuery {
+                Users.selectAll().where { Users.id eq userId }.single()[Users.avatar]
+            }
+            val updatedUser = dbQuery {
                 Users.update({ Users.id eq userId }) {
                     it[avatar] = "/uploads/${file.name}"
                     it[updatedAt] = Instant.now()
                 }
                 Users.selectAll().where { Users.id eq userId }.single().toUserDto()
             }
+            deleteUploadedAvatar(previousAvatar)
+            return updatedUser
         } catch (error: Throwable) {
             saved?.delete()
             throw error
@@ -64,6 +69,14 @@ class AvatarService(config: AppConfig) {
             else -> notFound("Файл не найден")
         }
         call.respondBytes(file.readBytes(), contentType)
+    }
+
+    fun deleteUploadedAvatar(path: String) {
+        if (!path.startsWith("/uploads/")) return
+        val filename = path.substringAfterLast('/')
+        if (!FILENAME_REGEX.matches(filename)) return
+        val file = File(directory, filename).canonicalFile
+        if (file.parentFile == directory) file.delete()
     }
 
     private fun hasValidSignature(bytes: ByteArray, extension: String): Boolean = when (extension) {

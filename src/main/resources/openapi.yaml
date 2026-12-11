@@ -32,6 +32,7 @@ paths:
                 properties:
                   status: {type: string, example: ok}
                   service: {type: string, example: mero-backend}
+                  database: {type: string, example: ok}
   /api/v1/auth/register:
     post:
       tags: [Auth]
@@ -94,6 +95,11 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/ForgotPasswordResponse'}
+        '429':
+          description: Повторный запрос слишком рано или превышен лимит
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
   /api/v1/auth/reset-password:
     post:
       tags: [Auth]
@@ -534,6 +540,11 @@ paths:
           content:
             application/json:
               schema: {type: array, items: {$ref: '#/components/schemas/Event'}}
+        '429':
+          description: Превышен лимит запросов текущего пользователя
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
         '502':
           description: Внешний сервис недоступен
           content:

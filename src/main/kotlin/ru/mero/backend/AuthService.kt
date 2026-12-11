@@ -20,7 +20,6 @@ import java.security.SecureRandom
 import java.time.Instant
 import java.util.Date
 import java.util.UUID
-import java.util.concurrent.ConcurrentHashMap
 
 class JwtService(private val config: AppConfig) {
     private val algorithm = Algorithm.HMAC256(config.jwtSecret)
@@ -165,11 +164,23 @@ class AuthService(private val config: AppConfig) {
         val message = "Если аккаунт существует, код восстановления отправлен"
         val code = String.format("%06d", secureRandom.nextInt(1_000_000))
         return dbQuery {
-            val user = Users.selectAll().where { Users.phone eq phone }.singleOrNull()
+            val user = Users.selectAll().where { Users.phone eq phone }.forUpdate().singleOrNull()
                 ?: return@dbQuery ForgotPasswordResponse(message)
             if (!user[Users.isActive] || user[Users.isBanned]) return@dbQuery ForgotPasswordResponse(message)
             val userId = user[Users.id]
             val now = Instant.now()
+            val latest = PasswordResetRequests.selectAll().where { PasswordResetRequests.userId eq userId }
+                .orderBy(PasswordResetRequests.createdAt to SortOrder.DESC).firstOrNull()
+            if (latest != null && latest[PasswordResetRequests.createdAt].isAfter(now.minusSeconds(60))) {
+                throw ApiException(HttpStatusCode.TooManyRequests, "Повторный код можно запросить через минуту")
+            }
+            val hourlyCount = PasswordResetRequests.selectAll().where {
+                (PasswordResetRequests.userId eq userId) and
+                    (PasswordResetRequests.createdAt greaterEq now.minusSeconds(3600))
+            }.count()
+            if (hourlyCount >= 5) {
+                throw ApiException(HttpStatusCode.TooManyRequests, "Слишком много запросов восстановления")
+            }
             PasswordResetRequests.deleteWhere { PasswordResetRequests.userId eq userId }
             PasswordResetRequests.insert {
                 it[id] = UUID.randomUUID()
@@ -194,7 +205,7 @@ class AuthService(private val config: AppConfig) {
             val userId = user[Users.id]
             val reset = PasswordResetRequests.selectAll().where {
                 (PasswordResetRequests.userId eq userId) and PasswordResetRequests.usedAt.isNull()
-            }.orderBy(PasswordResetRequests.createdAt to SortOrder.DESC).firstOrNull()
+            }.orderBy(PasswordResetRequests.createdAt to SortOrder.DESC).forUpdate().firstOrNull()
                 ?: unauthorized("Неверный или истёкший код")
             if (reset[PasswordResetRequests.expiresAt] <= Instant.now() || reset[PasswordResetRequests.attempts] >= 5) {
                 unauthorized("Неверный или истёкший код")
@@ -247,32 +258,41 @@ class AuthService(private val config: AppConfig) {
 }
 
 private class LoginRateLimiter {
-    private data class Attempts(var count: Int = 0, var lockedUntil: Instant? = null)
-
-    private val attempts = ConcurrentHashMap<String, Attempts>()
     private val lockDurations = listOf(30L, 60L, 180L, 600L)
 
-    fun check(phone: String) {
-        val lockedUntil = attempts[phone]?.lockedUntil ?: return
-        val seconds = lockedUntil.epochSecond - Instant.now().epochSecond
-        if (seconds > 0) {
-            throw ApiException(HttpStatusCode.TooManyRequests, "Слишком много попыток. Повторите через $seconds сек")
-        }
-        attempts.computeIfPresent(phone) { _, value -> value.copy(lockedUntil = null) }
-    }
-
-    fun failure(phone: String) {
-        val value = attempts.computeIfAbsent(phone) { Attempts() }
-        synchronized(value) {
-            value.count++
-            if (value.count >= 5) {
-                val index = (value.count - 5).coerceAtMost(lockDurations.lastIndex)
-                value.lockedUntil = Instant.now().plusSeconds(lockDurations[index])
+    suspend fun check(phone: String) {
+        dbQuery {
+            val row = LoginAttempts.selectAll().where { LoginAttempts.phone eq phone }.singleOrNull() ?: return@dbQuery
+            val lockedUntil = row[LoginAttempts.lockedUntil] ?: return@dbQuery
+            val seconds = lockedUntil.epochSecond - Instant.now().epochSecond
+            if (seconds > 0) {
+                throw ApiException(HttpStatusCode.TooManyRequests, "Слишком много попыток. Повторите через $seconds сек")
             }
         }
     }
 
-    fun success(phone: String) {
-        attempts.remove(phone)
+    suspend fun failure(phone: String) {
+        dbQuery {
+            LoginAttempts.insertIgnore {
+                it[LoginAttempts.phone] = phone
+                it[count] = 0
+            }
+            val row = LoginAttempts.selectAll().where { LoginAttempts.phone eq phone }.forUpdate().single()
+            val count = row[LoginAttempts.count] + 1
+            val lockedUntil = if (count >= 5) {
+                val index = (count - 5).coerceAtMost(lockDurations.lastIndex)
+                Instant.now().plusSeconds(lockDurations[index])
+            } else {
+                null
+            }
+            LoginAttempts.update({ LoginAttempts.phone eq phone }) {
+                it[LoginAttempts.count] = count
+                it[LoginAttempts.lockedUntil] = lockedUntil
+            }
+        }
+    }
+
+    suspend fun success(phone: String) = dbQuery {
+        LoginAttempts.deleteWhere { LoginAttempts.phone eq phone }
     }
 }

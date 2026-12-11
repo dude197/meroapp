@@ -17,8 +17,9 @@ class ChatService {
         if (currentUserId == otherUserId) badRequest("Нельзя создать чат с самим собой")
         val chatId = directChatId(currentUserId, otherUserId)
         return dbQuery {
-            Users.selectAll().where { Users.id eq otherUserId }.singleOrNull()
+            val target = Users.selectAll().where { Users.id eq otherUserId }.singleOrNull()
                 ?: notFound("Пользователь не найден")
+            if (!target[Users.isActive] || target[Users.isBanned]) conflict("Пользователь недоступен для нового чата")
             val now = Instant.now()
             Conversations.insertIgnore {
                 it[id] = chatId

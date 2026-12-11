@@ -7,13 +7,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.jetbrains.exposed.sql.Database
 import org.jetbrains.exposed.sql.ReferenceOption
-import org.jetbrains.exposed.sql.SchemaUtils
 import org.jetbrains.exposed.sql.Table
 import org.jetbrains.exposed.sql.Transaction
 import org.jetbrains.exposed.sql.insertIgnore
 import org.jetbrains.exposed.sql.javatime.timestamp
 import org.jetbrains.exposed.sql.transactions.transaction
+import org.jetbrains.exposed.sql.transactions.TransactionManager
 import org.jetbrains.exposed.sql.update
+import org.flywaydb.core.Flyway
 import java.time.Instant
 import java.util.UUID
 
@@ -48,6 +49,20 @@ object AuthSessions : Table("auth_sessions") {
     val revokedAt = timestamp("revoked_at").nullable()
     val createdAt = timestamp("created_at")
     override val primaryKey = PrimaryKey(id)
+}
+
+object LoginAttempts : Table("login_attempts") {
+    val phone = varchar("phone", 20)
+    val count = integer("count").default(0)
+    val lockedUntil = timestamp("locked_until").nullable()
+    override val primaryKey = PrimaryKey(phone)
+}
+
+object ApiRateLimits : Table("api_rate_limits") {
+    val key = varchar("rate_key", 200)
+    val windowStartedAt = timestamp("window_started_at")
+    val count = integer("count").default(0)
+    override val primaryKey = PrimaryKey(key)
 }
 
 object PasswordResetRequests : Table("password_reset_requests") {
@@ -207,25 +222,15 @@ class DatabaseFactory(private val config: AppConfig) {
             validate()
         }
         dataSource = HikariDataSource(hikariConfig)
-        Database.connect(dataSource)
+        TransactionManager.defaultDatabase = Database.connect(dataSource)
+        Flyway.configure()
+            .dataSource(dataSource)
+            .baselineOnMigrate(true)
+            .baselineVersion("0")
+            .validateOnMigrate(false)
+            .load()
+            .migrate()
         transaction {
-            SchemaUtils.createMissingTablesAndColumns(
-                Users,
-                AuthSessions,
-                PasswordResetRequests,
-                Events,
-                EventParticipants,
-                Conversations,
-                ConversationParticipants,
-                Messages,
-                Notifications,
-                Favorites,
-                Reviews,
-                Reports,
-                WaitlistEntries,
-                EventReminders,
-                GeocodingCache,
-            )
             if (config.seedDemoAdmin) seedDemoAdmin()
         }
     }

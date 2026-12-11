@@ -66,6 +66,13 @@ class AccountManagementTest {
         assertEquals(HttpStatusCode.OK, recovery.status)
         val code = recovery.body<ForgotPasswordResponse>().debugCode
         assertNotNull(code)
+        assertEquals(
+            HttpStatusCode.TooManyRequests,
+            client.post("/api/v1/auth/forgot-password") {
+                contentType(ContentType.Application.Json)
+                setBody(ForgotPasswordRequest("+79000000070"))
+            }.status,
+        )
         val wrongCode = if (code == "000000") "000001" else "000000"
         val unknown = client.post("/api/v1/auth/forgot-password") {
             contentType(ContentType.Application.Json)
@@ -162,6 +169,7 @@ class AccountManagementTest {
         assertEquals(UserRole.user, stored.role)
         assertNull(stored.email)
         assertEquals("Удалённый", stored.firstName)
+        assertEquals(HttpStatusCode.NotFound, client.get(avatarPath).status)
         File(uploadDirectory).deleteRecursively()
     }
 

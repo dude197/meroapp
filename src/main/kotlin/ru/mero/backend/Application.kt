@@ -5,8 +5,10 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.serialization.kotlinx.json.json
 import io.ktor.server.application.Application
+import io.ktor.server.application.ApplicationCallPipeline
 import io.ktor.server.application.ApplicationStopped
 import io.ktor.server.application.install
+import io.ktor.server.application.createApplicationPlugin
 import io.ktor.server.auth.authentication
 import io.ktor.server.auth.jwt.JWTPrincipal
 import io.ktor.server.auth.jwt.jwt
@@ -34,6 +36,7 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import org.slf4j.LoggerFactory
 import org.slf4j.event.Level
+import org.jetbrains.exposed.sql.selectAll
 
 private val applicationLogger = LoggerFactory.getLogger("MeroBackend")
 
@@ -83,16 +86,17 @@ fun Application.module(config: AppConfig = AppConfig.fromEnvironment()) {
 
     val jwtService = JwtService(config)
     val authService = AuthService(config)
-    val userService = UserService()
+    val avatarService = AvatarService(config)
+    val reviewService = ReviewService()
+    val userService = UserService(avatarService, reviewService)
     val eventService = EventService()
     val favoriteService = FavoriteService()
-    val reviewService = ReviewService()
     val reportService = ReportService()
     val chatService = ChatService()
     val eventChatService = EventChatService(chatService)
     val notificationService = NotificationService()
-    val timepadService = TimepadService(config)
-    val avatarService = AvatarService(config)
+    val rateLimitService = RateLimitService()
+    val timepadService = TimepadService(config, rateLimitService)
     if (config.schedulerEnabled) {
         schedulerScope.launch {
             while (isActive) {
@@ -106,6 +110,18 @@ fun Application.module(config: AppConfig = AppConfig.fromEnvironment()) {
         }
     }
     val openApiDocument = requireNotNull(Application::class.java.classLoader.getResource("openapi.yaml")).readText()
+
+    install(createApplicationPlugin("BodyLimit") {
+        onCall { call ->
+            val isAvatarUpload = call.request.path().endsWith("/users/me/avatar")
+            val limit = if (isAvatarUpload) 6 * 1024 * 1024 else 256 * 1024
+            val contentLength = call.request.headers[HttpHeaders.ContentLength]?.toLongOrNull()
+            val isChunked = call.request.headers[HttpHeaders.TransferEncoding] != null
+            if (isChunked || (contentLength != null && contentLength > limit)) {
+                throw ApiException(HttpStatusCode.PayloadTooLarge, "Размер запроса превышает допустимый предел")
+            }
+        }
+    })
 
     install(ContentNegotiation) {
         json(Json {
@@ -138,6 +154,9 @@ fun Application.module(config: AppConfig = AppConfig.fromEnvironment()) {
             applicationLogger.error("Unhandled request error", cause)
             call.respond(HttpStatusCode.InternalServerError, ErrorResponse("Внутренняя ошибка сервера"))
         }
+        status(HttpStatusCode.NotFound) { call, _ ->
+            call.respond(HttpStatusCode.NotFound, ErrorResponse("Маршрут не найден"))
+        }
     }
     authentication {
         jwt("auth-jwt") {
@@ -158,7 +177,13 @@ fun Application.module(config: AppConfig = AppConfig.fromEnvironment()) {
     }
     routing {
         get("/health") {
-            call.respond(mapOf("status" to "ok", "service" to "mero-backend"))
+            try {
+                dbQuery { Users.selectAll().limit(1).count() }
+                call.respond(mapOf("status" to "ok", "service" to "mero-backend", "database" to "ok"))
+            } catch (error: Throwable) {
+                applicationLogger.error("Database health check failed", error)
+                call.respond(HttpStatusCode.ServiceUnavailable, ErrorResponse("База данных недоступна"))
+            }
         }
         get("/uploads/{file}") { avatarService.serve(call) }
         get("/openapi.yaml") {
@@ -191,6 +216,7 @@ fun Application.module(config: AppConfig = AppConfig.fromEnvironment()) {
             notificationService,
             timepadService,
             avatarService,
+            rateLimitService,
         )
     }
 }

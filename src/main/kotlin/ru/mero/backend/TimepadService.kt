@@ -34,11 +34,15 @@ import org.jetbrains.exposed.sql.selectAll
 import org.jetbrains.exposed.sql.update
 import org.slf4j.LoggerFactory
 
-class TimepadService(private val config: AppConfig) {
+class TimepadService(
+    private val config: AppConfig,
+    private val rateLimitService: RateLimitService,
+) {
     private val log = LoggerFactory.getLogger(TimepadService::class.java)
     private val json = Json { ignoreUnknownKeys = true }
     private val client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build()
     private val mutex = Mutex()
+    private val nominatimMutex = Mutex()
     private val geocodingCache = ConcurrentHashMap<String, Pair<Double, Double>>()
     private var cachedEvents: List<EventDto>? = null
     private var cacheExpiresAt: Instant = Instant.MIN
@@ -215,7 +219,10 @@ class TimepadService(private val config: AppConfig) {
             .GET()
             .build()
         val response = try {
-            send(request)
+            nominatimMutex.withLock {
+                rateLimitService.await("nominatim:global", Duration.ofSeconds(1))
+                send(request)
+            }
         } catch (_: ApiException) {
             return null
         }

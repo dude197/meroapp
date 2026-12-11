@@ -259,6 +259,8 @@ class AdminAccessTest {
                 mapOf(
                     "APP_ENV" to "production",
                     "JWT_SECRET" to strongSecret,
+                    "DATABASE_URL" to "jdbc:postgresql://localhost/mero",
+                    "DATABASE_PASSWORD" to "test-password",
                     "SEED_DEMO_ADMIN" to "true",
                 ),
             )
@@ -267,6 +269,8 @@ class AdminAccessTest {
             mapOf(
                 "APP_ENV" to "production",
                 "JWT_SECRET" to strongSecret,
+                "DATABASE_URL" to "jdbc:postgresql://localhost/mero",
+                "DATABASE_PASSWORD" to "test-password",
             ),
         )
         assertFalse(config.seedDemoAdmin)

@@ -1,6 +1,7 @@
 package ru.mero.backend
 
 import io.ktor.http.HttpStatusCode
+import java.time.Duration
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.auth.authenticate
 import io.ktor.server.auth.jwt.JWTPrincipal
@@ -29,6 +30,7 @@ fun Route.apiRoutes(
     notificationService: NotificationService,
     timepadService: TimepadService,
     avatarService: AvatarService,
+    rateLimitService: RateLimitService,
 ) {
     route("/api/v1") {
         route("/auth") {
@@ -123,7 +125,8 @@ fun Route.apiRoutes(
                 call.respond(eventService.listForAdmin(status))
             }
             get("/external/timepad/events") {
-                jwtService.currentUser(call.principal())
+                val user = jwtService.currentUser(call.principal())
+                rateLimitService.check("timepad:${user.id}", 5, Duration.ofHours(1))
                 call.respond(timepadService.fetchEvents())
             }
             post("/reports") {

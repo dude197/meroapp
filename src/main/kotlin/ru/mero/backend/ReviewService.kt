@@ -20,7 +20,7 @@ class ReviewService {
             val event = Events.selectAll().where { Events.id eq eventId }.singleOrNull()
                 ?: notFound("Событие не найдено")
             val effectiveEnd = event[Events.endAt] ?: event[Events.startAt].plus(6, ChronoUnit.HOURS)
-            if (event[Events.status] != EventStatus.finished.name && effectiveEnd.isAfter(Instant.now())) {
+            if (effectiveEnd.isAfter(Instant.now())) {
                 conflict("Оставить отзыв можно после завершения события")
             }
             val participation = EventParticipants.selectAll().where {
@@ -59,7 +59,7 @@ class ReviewService {
                 }
             }
             refreshOrganizerRating(event[Events.createdByAdminId])
-            Reviews.selectAll().where { Reviews.id eq reviewId }.single().toReviewDto(userId)
+            (Reviews innerJoin Users).selectAll().where { Reviews.id eq reviewId }.single().toReviewDto(userId)
         }
     }
 
@@ -78,6 +78,13 @@ class ReviewService {
             .single()[Events.createdByAdminId]
         Reviews.deleteWhere { Reviews.id eq reviewId }
         refreshOrganizerRating(organizerId)
+    }
+
+    internal fun deleteAllForUser(userId: UUID) {
+        val organizerIds = (Reviews innerJoin Events).selectAll().where { Reviews.userId eq userId }
+            .map { it[Events.createdByAdminId] }.distinct()
+        Reviews.deleteWhere { Reviews.userId eq userId }
+        organizerIds.forEach { refreshOrganizerRating(it) }
     }
 
     private fun refreshOrganizerRating(organizerId: UUID) {

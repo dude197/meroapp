@@ -13,7 +13,10 @@ import java.util.UUID
 
 private val EMAIL_REGEX = Regex("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$")
 
-class UserService {
+class UserService(
+    private val avatarService: AvatarService,
+    private val reviewService: ReviewService,
+) {
     suspend fun getById(id: UUID): UserDto = dbQuery {
         Users.selectAll().where { Users.id eq id }.singleOrNull()?.toUserDto()
             ?: notFound("Пользователь не найден")
@@ -74,6 +77,11 @@ class UserService {
         val valid = BCrypt.verifyer().verify(request.password.toCharArray(), user[Users.passwordHash]).verified
         if (!valid) unauthorized("Пароль указан неверно")
         val now = Instant.now()
+        reviewService.deleteAllForUser(id)
+        Favorites.deleteWhere { Favorites.userId eq id }
+        WaitlistEntries.deleteWhere { WaitlistEntries.userId eq id }
+        EventReminders.deleteWhere { EventReminders.userId eq id }
+        PasswordResetRequests.deleteWhere { PasswordResetRequests.userId eq id }
         EventParticipants.update({
             (EventParticipants.userId eq id) and EventParticipants.leftAt.isNull()
         }) { it[leftAt] = now }
@@ -96,6 +104,7 @@ class UserService {
             it[isBanned] = true
             it[updatedAt] = now
         }
+        avatarService.deleteUploadedAvatar(user[Users.avatar])
     }
 
     suspend fun update(id: UUID, request: UpdateUserRequest): UserDto {

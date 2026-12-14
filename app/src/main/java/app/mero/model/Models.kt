@@ -1,0 +1,69 @@
+package app.mero.model
+
+import kotlinx.serialization.Serializable
+
+@Serializable
+data class User(
+    val id: String,
+    val firstName: String,
+    val lastName: String = "",
+    val phone: String,
+    val email: String? = null,
+    val avatar: String = "user-male-circle--v2",
+    val city: String? = null,
+    val bio: String? = null,
+    val age: Int? = null,
+    val rating: Double = 0.0,
+    val meetings: Int = 0,
+    val friends: Int = 0,
+    val isVisible: Boolean = true,
+    val role: String = "user",
+    val isActive: Boolean = true,
+    val isBanned: Boolean = false,
+)
+
+@Serializable
+data class AuthResponse(val user: User, val token: String, val expiresIn: Long)
+
+@Serializable
+data class Event(
+    val id: String,
+    val title: String,
+    val description: String? = null,
+    val emoji: String = "event",
+    val tag: String = "Событие",
+    val lat: Double,
+    val lng: Double,
+    val address: String? = null,
+    val city: String,
+    val startAt: String,
+    val endAt: String? = null,
+    val isFree: Boolean = true,
+    val price: Double? = null,
+    val photoUrl: String? = null,
+    val status: String = "active",
+    val isHot: Boolean = false,
+    val priority: Int = 0,
+    val maxParticipants: Int = 0,
+    val currentParticipants: Int = 0,
+    val ageMin: Int = 0,
+    val createdByAdminId: String,
+    val createdAt: String,
+    val moderationStatus: String = "approved",
+)
+
+@Serializable
+data class LoginRequest(val phone: String, val password: String)
+
+@Serializable
+data class RegisterRequest(
+    val phone: String,
+    val password: String,
+    val firstName: String,
+    val lastName: String = "",
+    val city: String? = null,
+    val age: Int? = null,
+)
+
+@Serializable
+data class ErrorResponse(val error: String, val message: String = error)

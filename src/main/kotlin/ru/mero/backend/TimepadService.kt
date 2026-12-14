@@ -79,7 +79,9 @@ class TimepadService(
         val uniqueAddresses = needsGeocoding.distinctBy { cacheKey(it.address!!, it.city) }
         val resolved = mutableMapOf<String, Pair<Double, Double>>()
         val batches = uniqueAddresses.chunked(8)
-        batches.forEachIndexed { batchIndex, batch ->
+        val geocodingDeadline = Instant.now().plusSeconds(45)
+        for ((batchIndex, batch) in batches.withIndex()) {
+            if (Instant.now().isAfter(geocodingDeadline)) break
             val results = coroutineScope {
                 batch.map { event -> async { geocode(event.address!!, event.city) } }.awaitAll()
             }

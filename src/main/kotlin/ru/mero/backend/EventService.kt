@@ -54,7 +54,12 @@ class EventService {
         val now = Instant.now()
         val search = query.query?.trim()?.takeIf { it.isNotEmpty() }
         return dbQuery {
-            val rows = Events.selectAll().where { Events.status eq EventStatus.active.name }.toList()
+            val rows = Events.selectAll()
+                .where {
+                    (Events.status eq EventStatus.active.name) and
+                        (Events.moderationStatus eq ModerationStatus.approved.name)
+                }
+                .toList()
             val counts = participantCounts(rows.map { it[Events.id] })
             rows.map { it.toEventDto(counts[it[Events.id]] ?: 0) }
                 .asSequence()
@@ -210,10 +215,44 @@ class EventService {
         Events.deleteWhere { Events.id eq id }
     }
 
+    suspend fun moderate(id: UUID, adminId: UUID, request: ModerateEventRequest): EventDto {
+        if (request.comment != null && request.comment.length > 1000) {
+            badRequest("Комментарий модерации не может быть длиннее 1000 символов")
+        }
+        return dbQuery {
+            val event = Events.selectAll().where { Events.id eq id }.forUpdate().singleOrNull()
+                ?: notFound("Событие не найдено")
+            val now = Instant.now()
+            Events.update({ Events.id eq id }) {
+                it[moderationStatus] = request.status.name
+                it[moderationComment] = request.comment.nullIfBlank()
+                it[moderatedBy] = adminId
+                it[moderatedAt] = now
+                it[updatedAt] = now
+            }
+            val participantIds = EventParticipants.selectAll().where {
+                (EventParticipants.eventId eq id) and EventParticipants.leftAt.isNull()
+            }.map { it[EventParticipants.userId] }
+            participantIds.forEach { participantId ->
+                createNotification(
+                    participantId,
+                    if (request.status == ModerationStatus.rejected) "Событие скрыто модератором" else "Событие восстановлено",
+                    request.comment.nullIfBlank() ?: event[Events.title],
+                    id,
+                    now,
+                )
+            }
+            Events.selectAll().where { Events.id eq id }.single()
+                .toEventDto(participantCounts(listOf(id))[id] ?: 0)
+        }
+    }
+
     suspend fun join(eventId: UUID, userId: UUID): EventDto = dbQuery {
         val event = Events.selectAll().where { Events.id eq eventId }.forUpdate().singleOrNull()
             ?: notFound("Событие не найдено")
-        if (event[Events.status] != EventStatus.active.name) conflict("На это событие нельзя записаться")
+        if (event[Events.status] != EventStatus.active.name ||
+            event[Events.moderationStatus] != ModerationStatus.approved.name
+        ) conflict("На это событие нельзя записаться")
         val now = Instant.now()
         val effectiveEnd = event[Events.endAt] ?: event[Events.startAt].plus(6, ChronoUnit.HOURS)
         if (!effectiveEnd.isAfter(now)) conflict("Событие уже завершилось")
@@ -274,7 +313,9 @@ class EventService {
     suspend fun joinWaitlist(eventId: UUID, userId: UUID): WaitlistStatusDto = dbQuery {
         val event = Events.selectAll().where { Events.id eq eventId }.forUpdate().singleOrNull()
             ?: notFound("Событие не найдено")
-        if (event[Events.status] != EventStatus.active.name) conflict("Лист ожидания недоступен")
+        if (event[Events.status] != EventStatus.active.name ||
+            event[Events.moderationStatus] != ModerationStatus.approved.name
+        ) conflict("Лист ожидания недоступен")
         val effectiveEnd = event[Events.endAt] ?: event[Events.startAt].plus(6, ChronoUnit.HOURS)
         if (!effectiveEnd.isAfter(Instant.now())) conflict("Событие уже завершилось")
         val ageMin = event[Events.ageMin]

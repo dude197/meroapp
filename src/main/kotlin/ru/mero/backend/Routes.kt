@@ -116,6 +116,16 @@ fun Route.apiRoutes(
                 val request = call.receive<UpdateAccountStatusRequest>()
                 call.respond(userService.updateAccountStatus(current, targetId, request.isBanned))
             }
+            patch("/admin/events/{id}/moderation") {
+                val admin = jwtService.currentUser(call.principal()).requireAccess(AccessPermission.MODERATE_EVENTS)
+                call.respond(
+                    eventService.moderate(
+                        parseUuid(call.parameters["id"]!!),
+                        parseUuid(admin.id),
+                        call.receive(),
+                    ),
+                )
+            }
             get("/admin/events") {
                 jwtService.currentUser(call.principal()).requireAccess(AccessPermission.VIEW_ADMIN_EVENTS)
                 val status = call.queryParameters["status"]?.let { value ->
@@ -187,8 +197,12 @@ private fun Route.eventRoutes(
             call.respond(HttpStatusCode.Created, service.create(parseUuid(admin.id), call.receive()))
         }
         get("/{id}") {
-            jwtService.currentUser(call.principal())
-            call.respond(service.getById(parseUuid(call.parameters["id"]!!)))
+            val user = jwtService.currentUser(call.principal())
+            val event = service.getById(parseUuid(call.parameters["id"]!!))
+            if (event.moderationStatus == ModerationStatus.rejected && !user.isAdministrator()) {
+                notFound("Событие не найдено")
+            }
+            call.respond(event)
         }
         put("/{id}") {
             jwtService.currentUser(call.principal()).requireAccess(AccessPermission.MANAGE_EVENTS)
@@ -286,6 +300,17 @@ private fun Route.chatRoutes(service: ChatService, jwtService: JwtService) {
             call.respond(
                 HttpStatusCode.Created,
                 service.send(parseUuid(call.parameters["id"]!!), parseUuid(user.id), request.text),
+            )
+        }
+        patch("/{chatId}/messages/{messageId}/moderation") {
+            val moderator = jwtService.currentUser(call.principal()).requireAccess(AccessPermission.MODERATE_MESSAGES)
+            call.respond(
+                service.moderateMessage(
+                    parseUuid(call.parameters["chatId"]!!),
+                    parseUuid(call.parameters["messageId"]!!),
+                    parseUuid(moderator.id),
+                    call.receive(),
+                ),
             )
         }
     }

@@ -101,7 +101,9 @@ class ChatService {
         }.single()
         val lastReadAt = participant[ConversationParticipants.lastReadAt]
         val unread = Messages.selectAll().where {
-            val base = (Messages.conversationId eq chatId) and (Messages.senderId neq currentUserId)
+            val base = (Messages.conversationId eq chatId) and
+                (Messages.senderId neq currentUserId) and
+                (Messages.isHidden eq false)
             if (lastReadAt == null) base else base and (Messages.createdAt greater lastReadAt)
         }.count().toInt()
         val createdAt = Conversations.selectAll().where { Conversations.id eq chatId }
@@ -120,6 +122,11 @@ class ChatService {
             ?.get(Users.role)?.let { value -> UserRole.entries.find { it.name == value } }
             ?: unauthorized()
         if (role != UserRole.user) return
+        val event = Events.selectAll().where { Events.id eq eventId }.singleOrNull()
+            ?: notFound("Событие не найдено")
+        if (event[Events.moderationStatus] == ModerationStatus.rejected.name) {
+            forbidden("Чат скрыт модератором")
+        }
         EventParticipants.selectAll().where {
             (EventParticipants.eventId eq eventId) and
                 (EventParticipants.userId eq userId) and EventParticipants.leftAt.isNull()
@@ -138,11 +145,43 @@ class ChatService {
         return UUID.nameUUIDFromBytes(key.toByteArray())
     }
 
+    suspend fun moderateMessage(
+        chatId: UUID,
+        messageId: UUID,
+        moderatorId: UUID,
+        request: ModerateMessageRequest,
+    ): MessageDto {
+        if (request.reason != null && request.reason.length > 500) {
+            badRequest("Причина модерации не может быть длиннее 500 символов")
+        }
+        return dbQuery {
+            val message = Messages.selectAll().where {
+                (Messages.id eq messageId) and (Messages.conversationId eq chatId)
+            }.singleOrNull() ?: notFound("Сообщение не найдено")
+            val now = Instant.now()
+            Messages.update({ Messages.id eq messageId }) {
+                it[isHidden] = true
+                it[moderationReason] = request.reason.nullIfBlank()
+                it[moderatedBy] = moderatorId
+                it[moderatedAt] = now
+            }
+            createNotification(
+                message[Messages.senderId],
+                "Сообщение скрыто модератором",
+                request.reason.nullIfBlank() ?: "Нарушение правил чата",
+                createdAt = now,
+            )
+            Messages.selectAll().where { Messages.id eq messageId }.single().toMessageDto()
+        }
+    }
+
     private fun ResultRow.toMessageDto() = MessageDto(
         id = this[Messages.id].toString(),
         chatId = this[Messages.conversationId].toString(),
         senderId = this[Messages.senderId].toString(),
-        text = this[Messages.text],
+        text = if (this[Messages.isHidden]) "Сообщение скрыто модератором" else this[Messages.text],
         createdAt = this[Messages.createdAt].toString(),
+        isHidden = this[Messages.isHidden],
+        moderatedAt = this[Messages.moderatedAt]?.toString(),
     )
 }

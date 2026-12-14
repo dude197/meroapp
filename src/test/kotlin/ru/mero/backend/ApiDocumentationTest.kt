@@ -50,6 +50,8 @@ class ApiDocumentationTest {
             "/api/v1/reports:",
             "/api/v1/admin/reports:",
             "/api/v1/admin/reports/{id}:",
+            "/api/v1/admin/events/{id}/moderation:",
+            "/api/v1/chats/{chatId}/messages/{messageId}/moderation:",
             "/api/v1/external/timepad/events:",
         )
         expectedPaths.forEach { path -> assertTrue(yaml.contains(path), "OpenAPI не содержит $path") }

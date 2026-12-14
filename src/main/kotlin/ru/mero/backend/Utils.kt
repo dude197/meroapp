@@ -64,4 +64,9 @@ fun ResultRow.toEventDto(currentParticipants: Int = 0): EventDto = EventDto(
     ageMin = this[Events.ageMin],
     createdByAdminId = this[Events.createdByAdminId].toString(),
     createdAt = this[Events.createdAt].toString(),
+    moderationStatus = ModerationStatus.entries.find { it.name == this[Events.moderationStatus] }
+        ?: ModerationStatus.approved,
+    moderationComment = this[Events.moderationComment],
+    moderatedBy = this[Events.moderatedBy]?.toString(),
+    moderatedAt = this[Events.moderatedAt]?.toString(),
 )

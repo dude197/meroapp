@@ -716,6 +716,49 @@ paths:
               schema: {$ref: '#/components/schemas/Report'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
+  /api/v1/admin/events/{id}/moderation:
+    patch:
+      tags: [Admin]
+      summary: Отклонить или восстановить локальное событие
+      description: Не применяется к внешним Timepad-событиям.
+      parameters:
+        - {$ref: '#/components/parameters/EventId'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ModerateEventRequest'}
+      responses:
+        '200':
+          description: Обновлённое событие с данными модерации
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Event'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /api/v1/chats/{chatId}/messages/{messageId}/moderation:
+    patch:
+      tags: [Admin]
+      summary: Скрыть сообщение с сохранением причины и модератора
+      parameters:
+        - {$ref: '#/components/parameters/ChatId'}
+        - name: messageId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ModerateMessageRequest'}
+      responses:
+        '200':
+          description: Скрытое сообщение
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Message'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
 components:
   securitySchemes:
     bearerAuth:
@@ -794,6 +837,19 @@ components:
     Gender:
       type: string
       enum: [male, female, other, preferNotToSay]
+    ModerationStatus:
+      type: string
+      enum: [approved, rejected]
+    ModerateEventRequest:
+      type: object
+      required: [status]
+      properties:
+        status: {$ref: '#/components/schemas/ModerationStatus'}
+        comment: {type: string, maxLength: 1000, nullable: true}
+    ModerateMessageRequest:
+      type: object
+      properties:
+        reason: {type: string, maxLength: 500, nullable: true}
     Error:
       type: object
       required: [error, message]
@@ -931,6 +987,10 @@ components:
             createdByAdminId: {type: string}
             currentParticipants: {type: integer}
             createdAt: {type: string, format: date-time}
+            moderationStatus: {$ref: '#/components/schemas/ModerationStatus'}
+            moderationComment: {type: string, nullable: true}
+            moderatedBy: {type: string, format: uuid, nullable: true}
+            moderatedAt: {type: string, format: date-time, nullable: true}
     CreateChatRequest:
       type: object
       required: [userId]
@@ -950,6 +1010,8 @@ components:
         senderId: {type: string, format: uuid}
         text: {type: string}
         createdAt: {type: string, format: date-time}
+        isHidden: {type: boolean}
+        moderatedAt: {type: string, format: date-time, nullable: true}
     Chat:
       type: object
       required: [id, user, unread, createdAt]

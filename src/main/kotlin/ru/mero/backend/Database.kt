@@ -99,6 +99,10 @@ object Events : Table("events") {
     val createdByAdminId = uuid("created_by_admin_id").references(Users.id)
     val createdAt = timestamp("created_at")
     val updatedAt = timestamp("updated_at")
+    val moderationStatus = varchar("moderation_status", 20).default(ModerationStatus.approved.name)
+    val moderationComment = text("moderation_comment").nullable()
+    val moderatedBy = uuid("moderated_by").references(Users.id, onDelete = ReferenceOption.SET_NULL).nullable()
+    val moderatedAt = timestamp("moderated_at").nullable()
     override val primaryKey = PrimaryKey(id)
 }
 
@@ -133,6 +137,10 @@ object Messages : Table("messages") {
     val senderId = uuid("sender_id").references(Users.id, onDelete = ReferenceOption.CASCADE)
     val text = text("text")
     val createdAt = timestamp("created_at")
+    val isHidden = bool("is_hidden").default(false)
+    val moderationReason = text("moderation_reason").nullable()
+    val moderatedBy = uuid("moderated_by").references(Users.id, onDelete = ReferenceOption.SET_NULL).nullable()
+    val moderatedAt = timestamp("moderated_at").nullable()
     override val primaryKey = PrimaryKey(id)
 }
 

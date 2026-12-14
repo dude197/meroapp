@@ -6,6 +6,7 @@ enum class UserRole { user, moderator, admin, superAdmin }
 enum class EventStatus { draft, active, cancelled, finished }
 enum class Gender { male, female, other, preferNotToSay }
 enum class ReportReason { spam, inappropriate, fake, other }
+enum class ModerationStatus { approved, rejected }
 
 @Serializable
 data class UserDto(
@@ -129,6 +130,12 @@ data class ReportDto(
 data class WaitlistStatusDto(val eventId: String, val position: Int)
 
 @Serializable
+data class ModerateEventRequest(val status: ModerationStatus, val comment: String? = null)
+
+@Serializable
+data class ModerateMessageRequest(val reason: String? = null)
+
+@Serializable
 data class EventRequest(
     val title: String,
     val description: String? = null,
@@ -174,6 +181,10 @@ data class EventDto(
     val ageMin: Int,
     val createdByAdminId: String,
     val createdAt: String,
+    val moderationStatus: ModerationStatus = ModerationStatus.approved,
+    val moderationComment: String? = null,
+    val moderatedBy: String? = null,
+    val moderatedAt: String? = null,
 )
 
 @Serializable
@@ -189,6 +200,8 @@ data class MessageDto(
     val senderId: String,
     val text: String,
     val createdAt: String,
+    val isHidden: Boolean = false,
+    val moderatedAt: String? = null,
 )
 
 @Serializable

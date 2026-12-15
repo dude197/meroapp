@@ -1,6 +1,6 @@
 package app.mero.ui
 
-import android.animation.ValueAnimator
+import android.graphics.Bitmap
 import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
 import android.graphics.Color
@@ -98,6 +98,7 @@ internal class EventMarkerDrawable(
     private val map: MapView,
     private val event: Event,
     private val selected: Boolean,
+    private val animationProgress: () -> Float,
 ) : MapMarkerDrawable() {
     private val density = map.resources.displayMetrics.density
     private val live = isLive(event)
@@ -107,21 +108,8 @@ internal class EventMarkerDrawable(
         live -> 52
         else -> 48
     }
-    private val animator = ValueAnimator.ofFloat(0f, 1f)
-    private var progress = 0f
-
-    init {
-        if (hot || live) {
-            animator.duration = if (hot) 1800L else 1400L
-            animator.repeatCount = ValueAnimator.INFINITE
-            animator.addUpdateListener {
-                progress = it.animatedValue as Float
-                invalidateSelf()
-                map.invalidate()
-            }
-            animator.start()
-        }
-    }
+    val animated: Boolean get() = hot || live
+    private val progress: Float get() = animationProgress()
 
     override fun getIntrinsicWidth() = (sizeDp * density).toInt()
     override fun getIntrinsicHeight() = (sizeDp * density).toInt()
@@ -169,7 +157,37 @@ internal class EventMarkerDrawable(
         paint.maskFilter = null
     }
 
-    override fun stop() = animator.cancel()
+}
+
+internal fun createEventMarkerDrawable(
+    map: MapView,
+    event: Event,
+    selected: Boolean,
+    animationAllowed: Boolean = true,
+    animationProgress: () -> Float,
+): MapMarkerDrawable {
+    val source = EventMarkerDrawable(map, event, selected, animationProgress)
+    return if (source.animated && (selected || animationAllowed)) source else CachedMapMarkerDrawable(source)
+}
+
+private class CachedMapMarkerDrawable(private val source: MapMarkerDrawable) : MapMarkerDrawable() {
+    private val bitmap = Bitmap.createBitmap(
+        source.intrinsicWidth,
+        source.intrinsicHeight,
+        Bitmap.Config.ARGB_8888,
+    ).also { bitmap ->
+        source.setBounds(0, 0, bitmap.width, bitmap.height)
+        source.draw(Canvas(bitmap))
+    }
+
+    override fun getIntrinsicWidth() = bitmap.width
+    override fun getIntrinsicHeight() = bitmap.height
+
+    override fun draw(canvas: Canvas) {
+        canvas.drawBitmap(bitmap, null, bounds, null)
+    }
+
+    override fun stop() = source.stop()
 }
 
 internal class ClusterMarkerDrawable(map: MapView, private val count: Int) : MapMarkerDrawable() {

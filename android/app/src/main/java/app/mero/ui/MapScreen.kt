@@ -133,7 +133,6 @@ fun MapScreen(
     var mapView by remember { mutableStateOf<MapView?>(null) }
     var followLocation by rememberSaveable { mutableStateOf(true) }
     var nearbyExpanded by rememberSaveable { mutableStateOf(false) }
-    var locationWarningVisible by rememberSaveable { mutableStateOf(true) }
     var bottomPanelHeight by remember { mutableIntStateOf(0) }
     var topOverlayHeight by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
@@ -239,7 +238,7 @@ fun MapScreen(
     }
 
     BoxWithConstraints(
-        modifier = modifier.fillMaxSize().statusBarsPadding().clipToBounds().background(MeroColors.Background),
+        modifier = modifier.fillMaxSize().clipToBounds().background(MeroColors.Background),
     ) {
         val compactHeight = maxHeight < 500.dp
         AndroidView(
@@ -344,35 +343,17 @@ fun MapScreen(
             },
         )
 
-        Column(
+        Row(
             Modifier.fillMaxWidth().onSizeChanged { topOverlayHeight = it.height }
-                .background(Color.Black.copy(alpha = 0.86f)).padding(horizontal = 16.dp, vertical = 12.dp),
+                .statusBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.End,
         ) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                IconButton(
-                    onClick = { showFilters = true },
-                    modifier = Modifier.background(MeroColors.Surface.copy(alpha = 0.82f), RoundedCornerShape(12.dp))
-                        .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(12.dp)),
-                ) {
-                    Icon(painterResource(R.drawable.ic_filter), "Фильтры и поиск", tint = MeroColors.Event, modifier = Modifier.size(24.dp))
-                }
-            }
-            if (locationAvailable == false && locationWarningVisible) {
-                Spacer(Modifier.height(8.dp))
-                Row(
-                    Modifier.fillMaxWidth().background(MeroColors.Surface, RoundedCornerShape(8.dp)),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        "Геолокация недоступна — расстояния скрыты",
-                        style = MeroType.Caption,
-                        color = MeroColors.Text,
-                        modifier = Modifier.weight(1f).padding(start = 12.dp),
-                    )
-                    IconButton(onClick = { locationWarningVisible = false }) {
-                        Icon(painterResource(R.drawable.ic_close), "Скрыть предупреждение", tint = MeroColors.SecondaryText)
-                    }
-                }
+            IconButton(
+                onClick = { showFilters = true },
+                modifier = Modifier.background(MeroColors.Surface.copy(alpha = 0.82f), RoundedCornerShape(12.dp))
+                    .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(12.dp)),
+            ) {
+                Icon(painterResource(R.drawable.ic_filter), "Фильтры и поиск", tint = MeroColors.Event, modifier = Modifier.size(24.dp))
             }
         }
 

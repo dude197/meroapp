@@ -110,6 +110,8 @@ fun MapScreen(
     var cameraZoom by rememberSaveable { mutableStateOf(13.0) }
     var mapView by remember { mutableStateOf<MapView?>(null) }
     var followLocation by rememberSaveable { mutableStateOf(true) }
+    var nearbyExpanded by rememberSaveable { mutableStateOf(false) }
+    var locationWarningVisible by rememberSaveable { mutableStateOf(true) }
     var bottomPanelHeight by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -264,26 +266,22 @@ fun MapScreen(
                     Icon(painterResource(R.drawable.ic_filter), "Фильтры", tint = MeroColors.Event, modifier = Modifier.size(24.dp))
                 }
             }
-            if (categories.isNotEmpty() && !compactHeight) {
+            if (locationAvailable == false && locationWarningVisible) {
                 Spacer(Modifier.height(8.dp))
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    MeroChip("Все", selectedCategory == null, { selectedCategory = null })
-                    categories.forEach { category ->
-                        MeroChip(category, selectedCategory == category, {
-                            selectedCategory = if (selectedCategory == category) null else category
-                        })
+                Row(
+                    Modifier.fillMaxWidth().background(MeroColors.Surface, RoundedCornerShape(8.dp)),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "Геолокация недоступна — расстояния скрыты",
+                        style = MeroType.Caption,
+                        color = MeroColors.Text,
+                        modifier = Modifier.weight(1f).padding(start = 12.dp),
+                    )
+                    IconButton(onClick = { locationWarningVisible = false }) {
+                        Icon(painterResource(R.drawable.ic_close), "Скрыть предупреждение", tint = MeroColors.SecondaryText)
                     }
                 }
-            }
-            if (locationAvailable == false) {
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    "Геолокация недоступна — расстояния скрыты",
-                    style = MeroType.Caption,
-                    color = MeroColors.Text,
-                    modifier = Modifier.background(MeroColors.Surface, RoundedCornerShape(8.dp))
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                )
             }
         }
 
@@ -317,11 +315,13 @@ fun MapScreen(
         Column(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                 .onSizeChanged { bottomPanelHeight = it.height }
-                .then(
-                    if (compactHeight) Modifier.clickable {
+                .clickable {
+                    if (compactHeight) {
                         EventListBottomSheetDialogFragment.show(activity, filtered.map { it.id })
-                    } else Modifier,
-                )
+                    } else {
+                        nearbyExpanded = !nearbyExpanded
+                    }
+                }
                 .background(MeroColors.Background, RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp)),
         ) {
             if (compactHeight) {
@@ -340,21 +340,31 @@ fun MapScreen(
             } else {
                 Box(Modifier.padding(top = 8.dp).size(34.dp, 3.dp).align(Alignment.CenterHorizontally)
                     .background(MeroColors.Divider, RoundedCornerShape(2.dp)))
-                Text(
-                    "Рядом с вами · ${filtered.size}",
-                    style = MeroType.PanelTitle,
-                    color = MeroColors.Text,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                )
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "Рядом с вами · ${filtered.size}",
+                        style = MeroType.PanelTitle,
+                        color = MeroColors.Text,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        if (nearbyExpanded) "Скрыть" else "Показать",
+                        style = MeroType.Button,
+                        color = MeroColors.Navigation,
+                    )
+                }
             }
-            if (!compactHeight && filtered.isEmpty()) {
+            if (!compactHeight && nearbyExpanded && filtered.isEmpty()) {
                 Text(
                     "События не найдены. Измените поиск или фильтры.",
                     style = MeroType.Meta,
                     color = MeroColors.SecondaryText,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                 )
-            } else if (!compactHeight) {
+            } else if (!compactHeight && nearbyExpanded) {
                 filtered.take(2).forEachIndexed { index, event ->
                     EventRow(event, { onSelect(event) }, location = location)
                     if (index == 0 && filtered.size > 1) MeroDividerLine()
@@ -371,6 +381,7 @@ fun MapScreen(
                 Text("Категории", style = MeroType.ListTitle, color = MeroColors.Text)
                 Spacer(Modifier.height(8.dp))
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    MeroChip("Все", selectedCategory == null, { selectedCategory = null })
                     categories.forEach { category ->
                         MeroChip(category, selectedCategory == category, {
                             selectedCategory = if (selectedCategory == category) null else category

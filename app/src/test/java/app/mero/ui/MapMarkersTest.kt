@@ -1,6 +1,8 @@
 package app.mero.ui
 
 import app.mero.model.Event
+import app.mero.ui.map.DisplayItem
+import app.mero.ui.map.EventClusterer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -23,7 +25,13 @@ class MapMarkersTest {
             )
         }
 
-        val selected = selectMapEvents(short + long)
+        val selected = EventClusterer.build(short + long, 15.0).flatMap { item ->
+            when (item) {
+                is DisplayItem.Single -> listOf(item.event)
+                is DisplayItem.Multi -> item.events
+                is DisplayItem.Cluster -> item.events
+            }
+        }
 
         assertEquals(60, selected.size)
         assertEquals(50, selected.count { it.id.startsWith("short-") })
@@ -39,12 +47,13 @@ class MapMarkersTest {
             event("d").copy(lat = 55.75, lng = 37.6090),
         )
 
-        val groups = clusterEvents(events, zoom = 14.0)
+        val groups = EventClusterer.build(events, zoom = 14.0)
 
         assertEquals(2, groups.size)
-        assertEquals(listOf("a", "b", "c"), groups.first().events.map { it.id })
-        assertEquals(37.602666666, groups.first().center.longitude, 0.00001)
-        assertEquals("d", groups.last().events.single().id)
+        val group = groups.first() as DisplayItem.Multi
+        assertEquals(listOf("a", "b", "c"), group.events.map { it.id })
+        assertEquals(37.602666666, group.centerLng, 0.00001)
+        assertEquals("d", (groups.last() as DisplayItem.Single).event.id)
     }
 
     @Test

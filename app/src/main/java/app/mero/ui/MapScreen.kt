@@ -1,7 +1,6 @@
 package app.mero.ui
 
 import android.Manifest
-import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.ColorMatrix
@@ -12,7 +11,10 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.Handler
 import android.os.Looper
+import android.view.LayoutInflater
 import android.view.MotionEvent
+import android.view.ViewGroup
+import android.widget.FrameLayout
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -72,6 +74,10 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.mero.R
 import app.mero.model.Event
 import app.mero.ui.theme.MeroColors
+import app.mero.ui.map.CalloutController
+import app.mero.ui.map.EventClusterer
+import app.mero.ui.map.EventsOverlay
+import app.mero.ui.map.distanceMeters
 import app.mero.ui.theme.MeroType
 import com.google.android.gms.location.LocationCallback
 import com.google.android.gms.location.LocationRequest
@@ -88,7 +94,6 @@ import org.osmdroid.tileprovider.tilesource.TileSourceFactory
 import org.osmdroid.util.GeoPoint
 import org.osmdroid.util.MapTileIndex
 import org.osmdroid.views.MapView
-import org.osmdroid.views.overlay.Marker
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -187,21 +192,17 @@ fun MapScreen(
             when (event) {
                 Lifecycle.Event.ON_RESUME -> {
                     mapView?.onResume()
-                    (mapView?.tag as? MarkerRenderState)?.let {
-                        it.paused = false
-                        mapView?.let { map -> it.syncAnimations(map) }
-                    }
+                    (mapView?.tag as? MapRuntime)?.overlay?.setPaused(false)
                     if (locationEnabled) locationController.start()
                 }
                 Lifecycle.Event.ON_PAUSE -> {
                     mapView?.let { map ->
-                        val renderState = map.tag as? MarkerRenderState
-                        if (renderState != null) {
-                            cameraLat = renderState.cameraLat
-                            cameraLng = renderState.cameraLng
+                        val runtime = map.tag as? MapRuntime
+                        if (runtime != null) {
+                            cameraLat = runtime.cameraLat
+                            cameraLng = runtime.cameraLng
                             cameraZoom = map.zoomLevelDouble
-                            renderState.paused = true
-                            renderState.syncAnimations(map)
+                            runtime.overlay.setPaused(true)
                         }
                         map.onPause()
                     }
@@ -243,7 +244,8 @@ fun MapScreen(
                     osmdroidBasePath = cacheRoot
                     osmdroidTileCache = File(cacheRoot, "tiles").apply { mkdirs() }
                 }
-                MapView(viewContext).apply {
+                val frame = FrameLayout(viewContext)
+                val map = MapView(viewContext).apply {
                     setTileSource(CartoDarkTileSource)
                     setBackgroundColor(android.graphics.Color.rgb(17, 17, 17))
                     overlayManager.tilesOverlay.setLoadingBackgroundColor(android.graphics.Color.rgb(17, 17, 17))
@@ -251,42 +253,62 @@ fun MapScreen(
                     setMultiTouchControls(true)
                     controller.setZoom(cameraZoom)
                     controller.setCenter(GeoPoint(cameraLat, cameraLng))
-                    tag = MarkerRenderState().apply { tileSourceName = "carto" }
-                    setOnTouchListener { view, motionEvent ->
-                        val currentMap = view as MapView
-                        val state = currentMap.tag as MarkerRenderState
-                        when (motionEvent.action) {
-                            MotionEvent.ACTION_DOWN -> {
-                                state.interacting = true
-                                state.syncAnimations(currentMap)
-                            }
-                            MotionEvent.ACTION_MOVE -> followLocation = false
-                            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                                currentMap.postDelayed({
-                                    state.interacting = false
-                                    state.syncAnimations(currentMap)
-                                }, 300L)
-                            }
-                        }
-                        false
-                    }
-                    installMapListeners(this) { cameraZoom = it }
                 }
-            },
-            update = { map ->
-                mapView = map
-                val renderState = map.tag as MarkerRenderState
-                renderState.updateInput(
-                    filtered,
-                    displayedLocation,
-                    locationAvailable == true,
-                    onSelect,
-                    { group -> EventListBottomSheetDialogFragment.show(activity, group.map { it.id }) },
+                val calloutView = LayoutInflater.from(viewContext).inflate(R.layout.view_callout, frame, false)
+                val overlay = EventsOverlay(viewContext)
+                val callout = CalloutController(map, calloutView, viewContext.resources.displayMetrics.density)
+                val initialLat = cameraLat
+                val initialLng = cameraLng
+                val runtime = MapRuntime(map, overlay, callout).apply {
+                    tileSourceName = "carto"
+                    cameraLat = initialLat
+                    cameraLng = initialLng
+                }
+                map.tag = runtime
+                frame.addView(map, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+                frame.addView(
+                    calloutView,
+                    FrameLayout.LayoutParams(
+                        (230 * viewContext.resources.displayMetrics.density).toInt(),
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ),
                 )
+                overlay.onEventTap = { event ->
+                    overlay.select(event.id)
+                    callout.show(event)
+                }
+                overlay.onEventOpen = onSelect
+                overlay.onMultiTap = { events ->
+                    EventListBottomSheetDialogFragment.show(activity, events.map { it.id })
+                }
+                overlay.onClusterZoom = { center ->
+                    map.controller.setZoom((map.zoomLevelDouble + 2.5).coerceAtMost(16.0))
+                    map.controller.animateTo(center)
+                }
+                overlay.onEmptyTap = { callout.hide() }
+                callout.onOpen = onSelect
+                overlay.attach(map)
+                map.setOnTouchListener { _, motionEvent ->
+                    when (motionEvent.action) {
+                        MotionEvent.ACTION_DOWN -> overlay.setInteracting(true)
+                        MotionEvent.ACTION_MOVE -> followLocation = false
+                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> map.postDelayed({
+                            overlay.setInteracting(false)
+                        }, 300L)
+                    }
+                    false
+                }
+                installMapListeners(map) { cameraZoom = it }
+                frame
+            },
+            update = { frame ->
+                val map = frame.getChildAt(0) as MapView
+                mapView = map
+                val runtime = map.tag as MapRuntime
                 val sourceName = if (useOsmFallback) "osm" else "carto"
-                if (renderState.tileSourceName != sourceName) {
+                if (runtime.tileSourceName != sourceName) {
                     map.setTileSource(if (useOsmFallback) TileSourceFactory.MAPNIK else CartoDarkTileSource)
-                    renderState.tileSourceName = sourceName
+                    runtime.tileSourceName = sourceName
                 }
                 map.overlayManager.tilesOverlay.setColorFilter(if (useOsmFallback) DarkOsmColorFilter else null)
                 val loadingColor = if (useOsmFallback) 230 else 17
@@ -296,15 +318,20 @@ fun MapScreen(
                 map.overlayManager.tilesOverlay.setLoadingLineColor(
                     android.graphics.Color.rgb(loadingColor, loadingColor, loadingColor),
                 )
-                if (renderState.needsRebuild(filtered, displayedLocation, locationAvailable == true)) {
-                    rebuildMarkers(map, filtered, displayedLocation, locationAvailable == true, onSelect, renderState.onGroup)
+                runtime.updateEvents(filtered)
+                runtime.overlay.setUserLocation(displayedLocation, locationAvailable != true)
+                if (runtime.callout.selectedEventId() !in filtered.map { it.id }) {
+                    runtime.callout.hide()
+                    runtime.overlay.select(null)
                 }
+                runtime.callout.reposition()
             },
-            onRelease = { map ->
-                (map.tag as? MarkerRenderState)?.let {
-                    it.detached = true
-                    it.stop()
-                }
+            onRelease = { frame ->
+                val map = frame.getChildAt(0) as MapView
+                val runtime = map.tag as MapRuntime
+                runtime.detached = true
+                runtime.overlay.detach()
+                runtime.callout.hide()
                 map.onDetach()
             },
         )
@@ -581,195 +608,61 @@ private fun cartoRequiresApiKey(): Boolean {
 
 private fun ByteArray.toHexString() = joinToString("") { "%02x".format(it) }
 
-private class MarkerRenderState {
-    var selectedEventId: String? = null
-    var detached = false
-    var paused = false
-    var interacting = false
-    var lastEvents: List<Event>? = null
-    var lastLocation: GeoPoint? = null
-    var lastLocationAvailable: Boolean? = null
-    var lastZoom = Double.NaN
+private class MapRuntime(
+    val map: MapView,
+    val overlay: EventsOverlay,
+    val callout: CalloutController,
+) {
     var tileSourceName: String? = null
     var cameraLat = MoscowFallback.latitude
     var cameraLng = MoscowFallback.longitude
-    var currentEvents: List<Event> = emptyList()
-    var currentLocation: GeoPoint = MoscowFallback
-    var currentLocationAvailable = false
-    var onSelect: (Event) -> Unit = {}
-    var onGroup: (List<Event>) -> Unit = {}
-    val drawables = mutableListOf<MapMarkerDrawable>()
-    var animationProgress = 0f
-        private set
-    private var animator: ValueAnimator? = null
-    private var lastAnimationFrameAt = 0L
+    var detached = false
+    private var currentEvents: List<Event> = emptyList()
+    private var lastEvents: List<Event>? = null
+    private var lastZoom = Double.NaN
 
-    fun updateInput(
-        events: List<Event>,
-        location: GeoPoint,
-        available: Boolean,
-        select: (Event) -> Unit,
-        group: (List<Event>) -> Unit,
-    ) {
+    fun updateEvents(events: List<Event>, force: Boolean = false) {
         currentEvents = events
-        currentLocation = location
-        currentLocationAvailable = available
-        onSelect = select
-        onGroup = group
+        val zoom = map.zoomLevelDouble
+        if (force || lastEvents != events || lastZoom.isNaN() || kotlin.math.abs(zoom - lastZoom) >= 0.4) {
+            overlay.updateItems(EventClusterer.build(events, zoom), zoom)
+            lastEvents = events
+            lastZoom = zoom
+            map.postInvalidate()
+        }
     }
 
-    fun needsRebuild(events: List<Event>, location: GeoPoint, available: Boolean): Boolean =
-        lastEvents != events || lastLocation != location || lastLocationAvailable != available
-
-    fun syncAnimations(map: MapView) {
-        val needed = drawables.filterIsInstance<EventMarkerDrawable>().any { it.animated }
-        if (!needed || detached || paused || interacting) {
-            animator?.cancel()
-            return
-        }
-        if (animator == null) {
-            animator = ValueAnimator.ofFloat(0f, 1f).apply {
-                duration = 1800L
-                repeatCount = ValueAnimator.INFINITE
-                addUpdateListener {
-                    val frameAt = android.os.SystemClock.uptimeMillis()
-                    if (frameAt - lastAnimationFrameAt < 33L) return@addUpdateListener
-                    if (!paused && !detached) {
-                        lastAnimationFrameAt = frameAt
-                        animationProgress = it.animatedValue as Float
-                        map.invalidate()
-                    }
-                }
-            }
-        }
-        if (animator?.isStarted != true) animator?.start()
-    }
-
-    fun stop() {
-        drawables.forEach { it.stop() }
-        drawables.clear()
-        animator?.cancel()
-        animator = null
+    fun refreshForZoom() {
+        updateEvents(currentEvents, force = true)
     }
 }
 
 private fun installMapListeners(map: MapView, saveZoom: (Double) -> Unit) {
     map.setMapListener(object : MapListener {
         override fun onScroll(event: ScrollEvent): Boolean {
-            val state = map.tag as? MarkerRenderState ?: return false
-            state.cameraLat = map.mapCenter.latitude
-            state.cameraLng = map.mapCenter.longitude
+            val runtime = map.tag as? MapRuntime ?: return false
+            runtime.cameraLat = map.mapCenter.latitude
+            runtime.cameraLng = map.mapCenter.longitude
+            runtime.callout.reposition()
             return true
         }
 
         override fun onZoom(event: ZoomEvent): Boolean {
             map.post {
-                val state = map.tag as? MarkerRenderState ?: return@post
-                if (state.detached) return@post
+                val runtime = map.tag as? MapRuntime ?: return@post
+                if (runtime.detached) return@post
                 val zoom = map.zoomLevelDouble
                 saveZoom(zoom)
-                if (zoom < 12.0) clearPreview(map)
-                if (state.lastZoom.isNaN() || kotlin.math.abs(zoom - state.lastZoom) >= 0.4) {
-                    rebuildMarkers(
-                        map,
-                        state.currentEvents,
-                        state.currentLocation,
-                        state.currentLocationAvailable,
-                        state.onSelect,
-                        state.onGroup,
-                    )
+                if (zoom < 12) {
+                    runtime.overlay.select(null)
+                    runtime.callout.hide()
                 }
+                runtime.refreshForZoom()
+                runtime.callout.reposition()
             }
             return true
         }
     })
-}
-
-private fun rebuildMarkers(
-    map: MapView,
-    events: List<Event>,
-    userLocation: GeoPoint,
-    locationAvailable: Boolean,
-    onSelect: (Event) -> Unit,
-    onGroup: (List<Event>) -> Unit,
-) {
-    val renderState = map.tag as? MarkerRenderState ?: MarkerRenderState().also { map.tag = it }
-    if (renderState.detached) return
-    renderState.lastEvents = events
-    renderState.lastLocation = userLocation
-    renderState.lastLocationAvailable = locationAvailable
-    renderState.lastZoom = map.zoomLevelDouble
-    renderState.drawables.clear()
-    map.overlays.clear()
-    val locationMarker = Marker(map)
-    locationMarker.position = userLocation
-    locationMarker.title = if (locationAvailable) "Вы здесь" else "Геолокация недоступна"
-    locationMarker.icon = UserLocationDrawable(map, locationAvailable)
-    locationMarker.setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
-    locationMarker.setOnMarkerClickListener { _, _ -> true }
-    map.overlays.add(locationMarker)
-    val selectedEvents = selectMapEvents(events)
-    var animatedMarkers = 0
-    clusterEvents(selectedEvents, map.zoomLevelDouble).forEach { group ->
-        val event = group.events.first()
-        val marker = Marker(map)
-        marker.position = group.center
-        marker.relatedObject = event
-        marker.title = if (group.events.size == 1) event.title else "Событий: ${group.events.size}"
-        val isMulti = group.events.size > 1 && map.zoomLevelDouble >= 14.0
-        val drawable = when {
-            group.events.size == 1 -> createEventMarkerDrawable(
-                map,
-                event,
-                renderState.selectedEventId == event.id,
-                animationAllowed = animatedMarkers < 6,
-            ) { renderState.animationProgress }.also {
-                if (it is EventMarkerDrawable && it.animated) animatedMarkers++
-            }
-            isMulti -> MultiMarkerDrawable(map, group.events)
-            else -> ClusterMarkerDrawable(map, group.events)
-        }
-        renderState.drawables += drawable
-        marker.icon = drawable
-        marker.setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
-        if (group.events.size == 1) marker.infoWindow = EventPreviewWindow(map, onSelect)
-        marker.setOnMarkerClickListener { clicked, _ ->
-            when {
-                group.events.size > 1 && !isMulti -> {
-                    map.controller.setZoom((map.zoomLevelDouble + 2.5).coerceAtMost(18.0))
-                    map.controller.animateTo(group.center)
-                }
-                group.events.size > 1 -> onGroup(group.events)
-                renderState.selectedEventId == event.id && clicked.isInfoWindowShown -> onSelect(event)
-                else -> {
-                    map.overlays.filterIsInstance<Marker>().forEach { it.closeInfoWindow() }
-                    renderState.selectedEventId = event.id
-                    clicked.icon = createEventMarkerDrawable(map, event, true) { renderState.animationProgress }.also {
-                        renderState.drawables += it
-                    }
-                    map.controller.animateTo(clicked.position)
-                    clicked.showInfoWindow()
-                    map.invalidate()
-                }
-            }
-            true
-        }
-        map.overlays.add(marker)
-    }
-    if (map.zoomLevelDouble >= 12.0) {
-        renderState.selectedEventId?.let { selectedId ->
-            map.overlays.filterIsInstance<Marker>().firstOrNull {
-                (it.relatedObject as? Event)?.id == selectedId && it.infoWindow != null
-            }?.showInfoWindow()
-        }
-    }
-    renderState.syncAnimations(map)
-    map.invalidate()
-}
-
-private fun clearPreview(map: MapView) {
-    (map.tag as? MarkerRenderState)?.selectedEventId = null
-    map.overlays.filterIsInstance<Marker>().forEach { it.closeInfoWindow() }
 }
 
 private class MapLocationController(

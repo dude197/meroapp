@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Mero. Размеры, отступы, радиусы и текстовые размеры. -->
+<resources>
+    <!-- Отступы (шаг 4 dp) -->
+    <dimen name="mero_space_1">4dp</dimen>
+    <dimen name="mero_space_2">8dp</dimen>
+    <dimen name="mero_space_3">12dp</dimen>
+    <dimen name="mero_space_4">16dp</dimen>
+    <dimen name="mero_space_6">24dp</dimen>
+    <dimen name="mero_space_8">32dp</dimen>
+    <dimen name="mero_space_12">48dp</dimen>
+    <dimen name="mero_screen_padding">16dp</dimen>
+    <dimen name="mero_touch_target_min">44dp</dimen>
+
+    <!-- Радиусы -->
+    <dimen name="mero_radius_badge">4dp</dimen>
+    <dimen name="mero_radius_control">8dp</dimen>
+    <dimen name="mero_radius_skeleton">3dp</dimen>
+    <!-- Чип фильтра: полностью скруглённый, задавать половиной высоты -->
+    <!-- Маркер, кластер, аватар: круг -->
+
+    <!-- Линии -->
+    <dimen name="mero_divider">1dp</dimen>
+    <dimen name="mero_focus_ring">2dp</dimen>
+
+    <!-- Текст -->
+    <dimen name="mero_text_event_title">28sp</dimen>
+    <dimen name="mero_text_screen_title">20sp</dimen>
+    <dimen name="mero_text_panel_title">17sp</dimen>
+    <dimen name="mero_text_body">16sp</dimen>
+    <dimen name="mero_text_list_title">14sp</dimen>
+    <dimen name="mero_text_button">14sp</dimen>
+    <dimen name="mero_text_time">15sp</dimen>
+    <dimen name="mero_text_meta">12sp</dimen>
+    <dimen name="mero_text_caption">11sp</dimen>
+    <dimen name="mero_text_logo">24sp</dimen>
+
+    <!-- Иконки -->
+    <dimen name="mero_icon_s">18dp</dimen>
+    <dimen name="mero_icon_m">20dp</dimen>
+    <dimen name="mero_icon_l">24dp</dimen>
+</resources>

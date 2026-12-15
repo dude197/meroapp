@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Mero. Дизайн-система «Ночная Москва». Цвета для Android. -->
+<resources>
+    <color name="mero_bg">#111111</color>
+    <color name="mero_surface">#1F1B1F</color>
+    <color name="mero_text">#F1F2F2</color>
+    <color name="mero_text_secondary">#95979A</color>
+    <color name="mero_event">#E9B457</color>
+    <color name="mero_navigation">#8FB6E8</color>
+    <color name="mero_divider">#333036</color>
+    <color name="mero_overlay">#66000000</color>
+    <color name="mero_overlay_strong">#CC000000</color>
+    <color name="mero_skeleton">#26232A</color>
+    <color name="mero_marker_ended">#3A3F46</color>
+    <color name="mero_on_event">#241A08</color>
+    <color name="mero_on_navigation">#0F1B2C</color>
+    <color name="mero_selected_row">#12E9B457</color>
+    <color name="mero_danger">#D98F7A</color>
+    <color name="mero_success">#9DBA8F</color>
+
+    <color name="mero_category_concert">#E9B457</color>
+    <color name="mero_category_exhibition">#8FB6E8</color>
+    <color name="mero_category_walk">#9DBA8F</color>
+    <color name="mero_category_lecture">#C99BC0</color>
+</resources>

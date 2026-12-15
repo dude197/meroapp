@@ -1,0 +1,112 @@
+package app.mero.ui
+
+import app.mero.model.Event
+import app.mero.ui.map.DisplayItem
+import app.mero.ui.map.EventClusterer
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.temporal.ChronoUnit
+
+class MapMarkersTest {
+    @Test
+    fun mapSelectionKeepsFiftyShortAndTenLongEvents() {
+        val start = Instant.now().plus(1, ChronoUnit.DAYS)
+        val short = List(65) { index ->
+            event("short-$index", startAt = start.toString()).copy(lat = 55.0 + index * 0.01)
+        }
+        val long = List(12) { index ->
+            event(
+                "long-$index",
+                tag = "Выставка",
+                startAt = start.toString(),
+                endAt = start.plus(8, ChronoUnit.DAYS).toString(),
+            ).copy(lng = 37.0 + index * 0.01)
+        }
+
+        val selected = EventClusterer.build(short + long, 15.0).flatMap { item ->
+            when (item) {
+                is DisplayItem.Single -> listOf(item.event)
+                is DisplayItem.Multi -> item.events
+                is DisplayItem.Cluster -> item.events
+            }
+        }
+
+        assertEquals(60, selected.size)
+        assertEquals(50, selected.count { it.id.startsWith("short-") })
+        assertEquals(10, selected.count { it.id.startsWith("long-") })
+    }
+
+    @Test
+    fun onePlaceKeepsAllEventsEvenAboveMarkerQuota() {
+        val events = List(100) { index -> event("same-$index") }
+
+        val items = EventClusterer.build(events, zoom = 14.0)
+
+        assertEquals(1, items.size)
+        assertEquals(100, (items.single() as DisplayItem.Multi).events.size)
+    }
+
+    @Test
+    fun clusteringUsesRunningCentroidInsteadOfFirstPoint() {
+        val events = listOf(
+            event("a").copy(lat = 55.75, lng = 37.60),
+            event("b").copy(lat = 55.75, lng = 37.6028),
+            event("c").copy(lat = 55.75, lng = 37.6052),
+            event("d").copy(lat = 55.75, lng = 37.6090),
+        )
+
+        val groups = EventClusterer.build(events, zoom = 14.0)
+
+        assertEquals(2, groups.size)
+        val group = groups.first() as DisplayItem.Multi
+        assertEquals(listOf("a", "b", "c"), group.events.map { it.id })
+        assertEquals(37.602666666, group.centerLng, 0.00001)
+        assertEquals("d", (groups.last() as DisplayItem.Single).event.id)
+    }
+
+    @Test
+    fun missingLocationNeverProducesFakeDistance() {
+        assertEquals("—", distanceText(event("event"), null))
+        assertTrue(distanceText(event("event"), UserLocation(55.75, 37.60)).endsWith("м"))
+    }
+
+    @Test
+    fun dateFiltersUseRealEventDatesAndWeekend() {
+        val monday = LocalDate.of(2026, 12, 14)
+        val eventAt = { day: LocalDate ->
+            event(day.toString()).copy(
+                startAt = day.atStartOfDay(ZoneId.systemDefault()).toInstant().toString(),
+            )
+        }
+
+        assertTrue(matchesDateFilter(eventAt(monday), "Сегодня", monday))
+        assertTrue(matchesDateFilter(eventAt(monday.plusDays(1)), "Завтра", monday))
+        assertTrue(matchesDateFilter(eventAt(LocalDate.of(2026, 12, 19)), "Выходные", monday))
+        assertTrue(matchesDateFilter(eventAt(LocalDate.of(2026, 12, 20)), "Выходные", monday))
+        assertEquals(false, matchesDateFilter(eventAt(monday), "Выходные", monday))
+        assertEquals("Завершено", eventStatusText(event("done").copy(status = "finished")))
+        assertEquals("Отменено", eventStatusText(event("cancelled").copy(status = "cancelled")))
+    }
+
+    private fun event(
+        id: String,
+        tag: String = "Концерт",
+        startAt: String = Instant.now().plus(1, ChronoUnit.DAYS).toString(),
+        endAt: String? = null,
+    ) = Event(
+        id = id,
+        title = id,
+        tag = tag,
+        lat = 55.75,
+        lng = 37.60,
+        city = "Москва",
+        startAt = startAt,
+        endAt = endAt,
+        createdByAdminId = "admin",
+        createdAt = startAt,
+    )
+}

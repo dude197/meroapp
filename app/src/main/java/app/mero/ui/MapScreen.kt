@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -36,6 +37,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -84,6 +87,10 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
+import java.time.DayOfWeek
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -102,7 +109,11 @@ fun MapScreen(
     val context = LocalContext.current
     val activity = context as FragmentActivity
     var query by rememberSaveable { mutableStateOf("") }
-    var selectedCategory by rememberSaveable { mutableStateOf<String?>(null) }
+    var selectedCategoriesCsv by rememberSaveable { mutableStateOf("") }
+    val selectedCategories = selectedCategoriesCsv.split('|').filter { it.isNotBlank() }.toSet()
+    var selectedDate by rememberSaveable { mutableStateOf("Все") }
+    var distanceEnabled by rememberSaveable { mutableStateOf(false) }
+    var distanceKm by rememberSaveable { mutableStateOf(5f) }
     var freeOnly by rememberSaveable { mutableStateOf(false) }
     var showFilters by rememberSaveable { mutableStateOf(false) }
     var cameraLat by rememberSaveable { mutableStateOf(MoscowFallback.latitude) }
@@ -124,8 +135,15 @@ fun MapScreen(
         (query.isBlank() || listOf(event.title, event.city, event.tag, event.address.orEmpty()).any {
             it.contains(query.trim(), ignoreCase = true)
         }) &&
-            (selectedCategory == null || event.tag == selectedCategory) &&
-            (!freeOnly || event.isFree)
+            (selectedCategories.isEmpty() || event.tag in selectedCategories) &&
+            (!freeOnly || event.isFree) &&
+            matchesDateFilter(event, selectedDate) &&
+            (!distanceEnabled || (location != null &&
+                distanceMeters(location.lat, location.lng, event.lat, event.lng) <= distanceKm * 1000))
+    }
+
+    LaunchedEffect(location == null) {
+        if (location == null) distanceEnabled = false
     }
 
     val locationController = remember {
@@ -262,6 +280,11 @@ fun MapScreen(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 MeroTextField(query, { query = it }, "Поиск событий", Modifier.weight(1f), R.drawable.ic_search)
                 Spacer(Modifier.width(8.dp))
+                IconButton(onClick = {
+                    EventListBottomSheetDialogFragment.show(activity, filtered.map { it.id })
+                }) {
+                    Icon(painterResource(R.drawable.ic_all), "Открыть список событий", tint = MeroColors.Navigation)
+                }
                 IconButton(onClick = { showFilters = true }) {
                     Icon(painterResource(R.drawable.ic_filter), "Фильтры", tint = MeroColors.Event, modifier = Modifier.size(24.dp))
                 }
@@ -303,7 +326,9 @@ fun MapScreen(
 
         if (!online) {
             Column(
-                Modifier.align(Alignment.Center).background(MeroColors.Surface, RoundedCornerShape(8.dp)).padding(20.dp),
+                Modifier.align(Alignment.Center).padding(16.dp).widthIn(max = 480.dp)
+                    .verticalScroll(rememberScrollState())
+                    .background(MeroColors.Surface, RoundedCornerShape(8.dp)).padding(20.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Text("Нет сети. Доступны только сохранённые тайлы.", style = MeroType.Body, color = MeroColors.Text)
@@ -381,12 +406,42 @@ fun MapScreen(
                 Text("Категории", style = MeroType.ListTitle, color = MeroColors.Text)
                 Spacer(Modifier.height(8.dp))
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    MeroChip("Все", selectedCategory == null, { selectedCategory = null })
+                    MeroChip("Все", selectedCategories.isEmpty(), { selectedCategoriesCsv = "" })
                     categories.forEach { category ->
-                        MeroChip(category, selectedCategory == category, {
-                            selectedCategory = if (selectedCategory == category) null else category
+                        MeroChip(category, category in selectedCategories, {
+                            selectedCategoriesCsv = selectedCategories.toMutableSet().apply {
+                                if (category in this) remove(category) else add(category)
+                            }.joinToString("|")
                         })
                     }
+                }
+                Spacer(Modifier.height(16.dp))
+                Text("Дата", style = MeroType.ListTitle, color = MeroColors.Text)
+                Spacer(Modifier.height(8.dp))
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("Все", "Сегодня", "Завтра", "Выходные").forEach { date ->
+                        MeroChip(date, selectedDate == date, { selectedDate = date }, selectedColor = MeroColors.Navigation)
+                    }
+                }
+                Spacer(Modifier.height(16.dp))
+                SettingSwitchRow(
+                    title = "Ограничить по расстоянию",
+                    subtitle = if (location == null) "Нужна геолокация" else "Радиус: до ${distanceKm.toInt()} км",
+                    checked = distanceEnabled,
+                    onCheckedChange = { distanceEnabled = it },
+                    enabled = location != null,
+                )
+                if (distanceEnabled && location != null) {
+                    Slider(
+                        value = distanceKm,
+                        onValueChange = { distanceKm = it },
+                        valueRange = 1f..20f,
+                        colors = SliderDefaults.colors(
+                            thumbColor = MeroColors.Event,
+                            activeTrackColor = MeroColors.Event,
+                            inactiveTrackColor = MeroColors.Divider,
+                        ),
+                    )
                 }
                 Spacer(Modifier.height(16.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -397,13 +452,36 @@ fun MapScreen(
                 MeroPrimaryButton("Показать события: ${filtered.size}", { showFilters = false }, Modifier.fillMaxWidth())
                 Spacer(Modifier.height(4.dp))
                 MeroTextButton("Сбросить", {
-                    selectedCategory = null
+                    selectedCategoriesCsv = ""
+                    selectedDate = "Все"
+                    distanceEnabled = false
+                    distanceKm = 5f
                     freeOnly = false
                     query = ""
                 }, MeroColors.SecondaryText)
                 Spacer(Modifier.height(24.dp))
             }
         }
+    }
+}
+
+internal fun matchesDateFilter(event: Event, filter: String, today: LocalDate = LocalDate.now()): Boolean {
+    if (filter == "Все") return true
+    val date = runCatching {
+        Instant.parse(event.startAt).atZone(ZoneId.systemDefault()).toLocalDate()
+    }.getOrNull() ?: return false
+    return when (filter) {
+        "Сегодня" -> date == today
+        "Завтра" -> date == today.plusDays(1)
+        "Выходные" -> {
+            val saturday = when (today.dayOfWeek) {
+                DayOfWeek.SATURDAY -> today
+                DayOfWeek.SUNDAY -> today.minusDays(1)
+                else -> today.plusDays((DayOfWeek.SATURDAY.value - today.dayOfWeek.value).toLong())
+            }
+            date == saturday || date == saturday.plusDays(1)
+        }
+        else -> true
     }
 }
 

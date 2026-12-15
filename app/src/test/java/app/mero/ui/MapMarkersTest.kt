@@ -5,6 +5,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 
 class MapMarkersTest {
@@ -49,6 +51,24 @@ class MapMarkersTest {
     fun missingLocationNeverProducesFakeDistance() {
         assertEquals("—", distanceText(event("event"), null))
         assertTrue(distanceText(event("event"), UserLocation(55.75, 37.60)).endsWith("м"))
+    }
+
+    @Test
+    fun dateFiltersUseRealEventDatesAndWeekend() {
+        val monday = LocalDate.of(2026, 12, 14)
+        val eventAt = { day: LocalDate ->
+            event(day.toString()).copy(
+                startAt = day.atStartOfDay(ZoneId.systemDefault()).toInstant().toString(),
+            )
+        }
+
+        assertTrue(matchesDateFilter(eventAt(monday), "Сегодня", monday))
+        assertTrue(matchesDateFilter(eventAt(monday.plusDays(1)), "Завтра", monday))
+        assertTrue(matchesDateFilter(eventAt(LocalDate.of(2026, 12, 19)), "Выходные", monday))
+        assertTrue(matchesDateFilter(eventAt(LocalDate.of(2026, 12, 20)), "Выходные", monday))
+        assertEquals(false, matchesDateFilter(eventAt(monday), "Выходные", monday))
+        assertEquals("Завершено", eventStatusText(event("done").copy(status = "finished")))
+        assertEquals("Отменено", eventStatusText(event("cancelled").copy(status = "cancelled")))
     }
 
     private fun event(

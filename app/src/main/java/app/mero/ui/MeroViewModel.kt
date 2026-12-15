@@ -48,7 +48,7 @@ class MeroViewModel(application: Application) : AndroidViewModel(application) {
     init {
         val token = store.token()
         val user = store.user()
-        _state.value = _state.value.copy(token = token, user = user)
+        _state.value = _state.value.copy(token = token, user = user, locationEnabled = store.locationEnabled())
         if (token != null && user != null) refreshEvents()
     }
 
@@ -252,7 +252,7 @@ class MeroViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun sendMessage(text: String) {
+    fun sendMessage(text: String, onResult: (Boolean) -> Unit = {}) {
         val token = _state.value.token ?: return
         val eventId = _state.value.activeChatEventId ?: return
         val session = sessionVersion
@@ -264,10 +264,14 @@ class MeroViewModel(application: Application) : AndroidViewModel(application) {
                 .onSuccess {
                     if (isCurrentChat(token, session, request, eventId)) {
                         _state.value = _state.value.copy(messages = _state.value.messages + it)
+                        onResult(true)
                     }
                 }
                 .onFailure {
-                    if (isCurrentChat(token, session, request, eventId)) handleFailure(it, token, session)
+                    if (isCurrentChat(token, session, request, eventId)) {
+                        handleFailure(it, token, session)
+                        onResult(false)
+                    }
                 }
         }
     }
@@ -303,6 +307,7 @@ class MeroViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setLocationEnabled(enabled: Boolean) {
+        store.setLocationEnabled(enabled)
         _state.value = _state.value.copy(
             locationEnabled = enabled,
             userLocation = if (enabled) _state.value.userLocation else null,

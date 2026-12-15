@@ -100,11 +100,9 @@ private fun MainContent(viewModel: MeroViewModel, state: MeroUiState) {
                 modifier = Modifier.padding(padding),
                 location = state.userLocation,
             )
-            tab == MeroTab.CHATS -> EventListScreen(
-                title = "Чаты",
+            tab == MeroTab.CHATS -> ChatListScreen(
                 events = state.joinedEvents,
-                emptyText = "Чат появится после записи на событие.",
-                onSelect = viewModel::openChat,
+                onOpen = viewModel::openChat,
                 modifier = Modifier.padding(padding),
             )
             else -> ProfileScreen(

@@ -21,6 +21,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -134,7 +136,7 @@ fun MeroTextButton(text: String, onClick: () -> Unit, color: Color = MeroColors.
 fun MeroChip(
     text: String,
     selected: Boolean,
-    onClick: () -> Unit,
+    onClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     selectedColor: Color = MeroColors.Event,
 ) {
@@ -145,7 +147,7 @@ fun MeroChip(
             .clip(CircleShape)
             .background(if (selected) selectedColor else Color.Transparent)
             .border(1.dp, if (selected) selectedColor else MeroColors.ControlOutline, CircleShape)
-            .clickable(onClick = onClick)
+            .then(if (onClick == null) Modifier else Modifier.clickable(onClick = onClick))
             .padding(horizontal = 14.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -277,11 +279,22 @@ private fun EventBody(event: Event, location: UserLocation?) {
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
     )
+    eventStatusText(event)?.let {
+        Text(it, style = MeroType.Caption, color = MeroColors.SecondaryText)
+    }
+}
+
+internal fun eventStatusText(event: Event): String? = when (event.status) {
+    "finished" -> "Завершено"
+    "cancelled" -> "Отменено"
+    else -> null
 }
 
 @Composable
 fun PriceText(event: Event) {
     val (text, color) = when {
+        event.status != "active" && event.isFree -> "0 ₽" to MeroColors.SecondaryText
+        event.status != "active" && event.price != null -> "${event.price.toInt()} ₽" to MeroColors.SecondaryText
         event.status != "active" -> "" to MeroColors.SecondaryText
         event.isFree -> "0 ₽" to MeroColors.Navigation
         event.price == null -> "цена не указана" to MeroColors.SecondaryText
@@ -313,18 +326,25 @@ fun LetterAvatar(name: String, color: Color, modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun SettingSwitchRow(title: String, subtitle: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+fun SettingSwitchRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    enabled: Boolean = true,
+) {
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text(title, style = MeroType.ListTitle, color = MeroColors.Text)
+            Text(title, style = MeroType.ListTitle, color = if (enabled) MeroColors.Text else MeroColors.SecondaryText)
             Text(subtitle, style = MeroType.Meta, color = MeroColors.SecondaryText)
         }
         Switch(
             checked = checked,
             onCheckedChange = onCheckedChange,
+            enabled = enabled,
             colors = SwitchDefaults.colors(
                 checkedTrackColor = MeroColors.Event,
                 checkedThumbColor = MeroColors.OnEvent,
@@ -339,7 +359,7 @@ fun SettingSwitchRow(title: String, subtitle: String, checked: Boolean, onChecke
 @Composable
 fun EmptyState(title: String, subtitle: String, modifier: Modifier = Modifier) {
     Column(
-        modifier = modifier.fillMaxWidth().padding(32.dp),
+        modifier = modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {

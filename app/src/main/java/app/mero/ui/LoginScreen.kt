@@ -143,6 +143,11 @@ private fun RegistrationForm(viewModel: MeroViewModel, state: MeroUiState) {
     var password by rememberSaveable { mutableStateOf("") }
 
     FormColumn(title = "Создать аккаунт", error = state.error) {
+        Text(
+            "Аккаунт открывает избранное, чаты и отметки участия.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         AuthField(firstName, { firstName = it }, "Имя")
         AuthField(lastName, { lastName = it }, "Фамилия")
         AuthField(city, { city = it }, "Город")

@@ -666,6 +666,13 @@ private fun rebuildMarkers(
     renderState.lastZoom = map.zoomLevelDouble
     renderState.drawables.clear()
     map.overlays.clear()
+    val locationMarker = Marker(map)
+    locationMarker.position = userLocation
+    locationMarker.title = if (locationAvailable) "Вы здесь" else "Геолокация недоступна"
+    locationMarker.icon = UserLocationDrawable(map, locationAvailable)
+    locationMarker.setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+    locationMarker.setOnMarkerClickListener { _, _ -> true }
+    map.overlays.add(locationMarker)
     val selectedEvents = selectMapEvents(events)
     var animatedMarkers = 0
     clusterEvents(selectedEvents, map.zoomLevelDouble).forEach { group ->
@@ -685,7 +692,7 @@ private fun rebuildMarkers(
                 if (it is EventMarkerDrawable && it.animated) animatedMarkers++
             }
             isMulti -> MultiMarkerDrawable(map, group.events)
-            else -> ClusterMarkerDrawable(map, group.events.size)
+            else -> ClusterMarkerDrawable(map, group.events)
         }
         renderState.drawables += drawable
         marker.icon = drawable
@@ -720,13 +727,6 @@ private fun rebuildMarkers(
             }?.showInfoWindow()
         }
     }
-    val locationMarker = Marker(map)
-    locationMarker.position = userLocation
-    locationMarker.title = if (locationAvailable) "Вы здесь" else "Геолокация недоступна"
-    locationMarker.icon = UserLocationDrawable(map, locationAvailable)
-    locationMarker.setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
-    locationMarker.setOnMarkerClickListener { _, _ -> true }
-    map.overlays.add(locationMarker)
     renderState.syncAnimations(map)
     map.invalidate()
 }

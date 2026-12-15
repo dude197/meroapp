@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.Mero" parent="android:style/Theme.Material.NoActionBar">
+    <style name="Theme.Mero" parent="Theme.Material3.Dark.NoActionBar">
         <item name="android:windowBackground">#111111</item>
         <item name="android:statusBarColor">#111111</item>
         <item name="android:navigationBarColor">#111111</item>

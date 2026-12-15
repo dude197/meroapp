@@ -4,12 +4,17 @@ import app.mero.BuildConfig
 import app.mero.model.AuthResponse
 import app.mero.model.ErrorResponse
 import app.mero.model.Event
+import app.mero.model.FavoriteStatus
 import app.mero.model.LoginRequest
+import app.mero.model.AppNotification
+import app.mero.model.Message
 import app.mero.model.RegisterRequest
+import app.mero.model.SendMessageRequest
 import app.mero.model.User
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.engine.okhttp.OkHttp
+import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.request.delete
 import io.ktor.client.request.get
@@ -27,6 +32,11 @@ class ApiException(val statusCode: Int, message: String) : Exception(message)
 
 class MeroApi(private val baseUrl: String = BuildConfig.API_BASE_URL) {
     private val client = HttpClient(OkHttp) {
+        install(HttpTimeout) {
+            requestTimeoutMillis = 90_000
+            connectTimeoutMillis = 15_000
+            socketTimeoutMillis = 90_000
+        }
         install(ContentNegotiation) {
             json(Json { ignoreUnknownKeys = true })
         }
@@ -53,6 +63,10 @@ class MeroApi(private val baseUrl: String = BuildConfig.API_BASE_URL) {
         bearer(token)
     }.parse()
 
+    suspend fun timepadEvents(token: String): List<Event> = client.get("$baseUrl/external/timepad/events") {
+        bearer(token)
+    }.parse()
+
     suspend fun join(eventId: String, token: String): Event = client.post("$baseUrl/events/$eventId/join") {
         bearer(token)
     }.parse()
@@ -60,6 +74,38 @@ class MeroApi(private val baseUrl: String = BuildConfig.API_BASE_URL) {
     suspend fun leave(eventId: String, token: String) {
         client.delete("$baseUrl/events/$eventId/join") { bearer(token) }.parse<Unit>()
     }
+
+    suspend fun myEvents(token: String): List<Event> = client.get("$baseUrl/users/me/events") {
+        bearer(token)
+    }.parse()
+
+    suspend fun favorites(token: String): List<Event> = client.get("$baseUrl/users/me/favorites") {
+        bearer(token)
+    }.parse()
+
+    suspend fun addFavorite(eventId: String, token: String): FavoriteStatus =
+        client.post("$baseUrl/events/$eventId/favorite") { bearer(token) }.parse()
+
+    suspend fun removeFavorite(eventId: String, token: String): FavoriteStatus =
+        client.delete("$baseUrl/events/$eventId/favorite") { bearer(token) }.parse()
+
+    suspend fun notifications(token: String): List<AppNotification> = client.get("$baseUrl/notifications") {
+        bearer(token)
+    }.parse()
+
+    suspend fun markNotificationRead(notificationId: String, token: String) {
+        client.post("$baseUrl/notifications/$notificationId/read") { bearer(token) }.parse<Unit>()
+    }
+
+    suspend fun eventMessages(eventId: String, token: String): List<Message> =
+        client.get("$baseUrl/events/$eventId/chat/messages") { bearer(token) }.parse()
+
+    suspend fun sendEventMessage(eventId: String, text: String, token: String): Message =
+        client.post("$baseUrl/events/$eventId/chat/messages") {
+            bearer(token)
+            contentType(ContentType.Application.Json)
+            setBody(SendMessageRequest(text))
+        }.parse()
 
     suspend fun logout(token: String) {
         client.post("$baseUrl/auth/logout") { bearer(token) }.parse<Unit>()

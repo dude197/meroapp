@@ -1,0 +1,350 @@
+package app.mero.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import app.mero.R
+import app.mero.model.AppNotification
+import app.mero.model.Event
+import app.mero.ui.theme.MeroColors
+import app.mero.ui.theme.MeroType
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+
+@Composable
+fun EventDetails(event: Event, state: MeroUiState, viewModel: MeroViewModel) {
+    val joined = state.joinedEventIds.contains(event.id)
+    val favorite = state.favoriteEventIds.contains(event.id)
+    val external = event.id.startsWith("tp_")
+    val clipboard = LocalClipboardManager.current
+    val address = event.address ?: event.city
+    Column(
+        Modifier.fillMaxWidth().background(MeroColors.Background).verticalScroll(rememberScrollState()),
+    ) {
+        Box(Modifier.fillMaxWidth().height(110.dp).background(eventCategoryColor(event).copy(alpha = 0.25f))) {
+            Text(
+                event.tag,
+                style = MeroType.PanelTitle,
+                color = MeroColors.Text,
+                modifier = Modifier.align(Alignment.Center),
+            )
+            if (!external) {
+                IconButton(
+                    onClick = { viewModel.toggleFavorite(event) },
+                    modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
+                ) {
+                    Icon(
+                        painterResource(R.drawable.ic_networking),
+                        contentDescription = if (favorite) "Удалить из избранного" else "В избранное",
+                        tint = if (favorite) MeroColors.Event else MeroColors.Text,
+                        modifier = Modifier.size(24.dp),
+                    )
+                }
+            }
+        }
+        Column(Modifier.padding(16.dp)) {
+            Text(eventDateTime(event), style = MeroType.Time, color = MeroColors.Event)
+            Spacer(Modifier.height(4.dp))
+            Text(event.title, style = MeroType.EventTitle, color = MeroColors.Text)
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "$address · ${distanceText(event, state.userLocation)}",
+                style = MeroType.Meta,
+                color = MeroColors.SecondaryText,
+                modifier = Modifier.clickable { clipboard.setText(AnnotatedString(address)) },
+            )
+            Text("Нажмите на адрес, чтобы скопировать", style = MeroType.Caption, color = MeroColors.SecondaryText)
+            Spacer(Modifier.height(8.dp))
+            PriceText(event)
+            Spacer(Modifier.height(16.dp))
+            Text(
+                event.description.orEmpty().ifBlank { "Описание события не указано организатором." },
+                style = MeroType.Body,
+                color = MeroColors.Text,
+            )
+            Spacer(Modifier.height(12.dp))
+            Text(
+                "Участников: ${event.currentParticipants}" + if (event.maxParticipants > 0) " из ${event.maxParticipants}" else "",
+                style = MeroType.Meta,
+                color = MeroColors.SecondaryText,
+            )
+            Spacer(Modifier.height(24.dp))
+            if (external) {
+                Text(
+                    "Это внешнее событие Timepad. Запись и чат доступны только для событий, сохранённых в Mero.",
+                    style = MeroType.Meta,
+                    color = MeroColors.SecondaryText,
+                )
+            } else {
+                MeroPrimaryButton(
+                    text = if (joined) "Отменить участие" else "Пойду",
+                    onClick = { viewModel.toggleParticipation(event) },
+                    enabled = !state.loading,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (joined) {
+                    Spacer(Modifier.height(8.dp))
+                    MeroTextButton("Чат события", { viewModel.openChat(event) })
+                }
+            }
+            Spacer(Modifier.height(24.dp))
+        }
+    }
+}
+
+@Composable
+fun EventListScreen(
+    title: String,
+    events: List<Event>,
+    emptyText: String,
+    onSelect: (Event) -> Unit,
+    modifier: Modifier = Modifier,
+    location: UserLocation? = null,
+) {
+    Column(modifier.fillMaxSize().background(MeroColors.Background)) {
+        Text(title, style = MeroType.ScreenTitle, color = MeroColors.Text, modifier = Modifier.padding(16.dp))
+        if (events.isEmpty()) {
+            EmptyState("Пока пусто", emptyText, Modifier.weight(1f))
+        } else {
+            LazyColumn {
+                items(events, key = { it.id }) { event ->
+                    EventRow(event = event, onClick = { onSelect(event) }, location = location)
+                    MeroDividerLine()
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun EventChatScreen(event: Event, state: MeroUiState, viewModel: MeroViewModel) {
+    var draft by remember { mutableStateOf("") }
+    val listState = rememberLazyListState()
+    LaunchedEffect(state.messages.size) {
+        if (state.messages.isNotEmpty()) listState.animateScrollToItem(state.messages.lastIndex)
+    }
+    Column(Modifier.fillMaxSize().background(MeroColors.Background)) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = viewModel::closeChat) {
+                Icon(painterResource(R.drawable.ic_back), "Назад", tint = MeroColors.Text)
+            }
+            Column(Modifier.weight(1f)) {
+                Text(event.title, style = MeroType.ListTitle, color = MeroColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("Чат участников", style = MeroType.Meta, color = MeroColors.SecondaryText)
+            }
+        }
+        if (state.chatLoading) {
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = MeroColors.Event)
+            }
+        } else if (state.messages.isEmpty()) {
+            EmptyState("Сообщений пока нет", "Начните общение с участниками события.", Modifier.weight(1f))
+        } else {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(state.messages, key = { it.id }) { message ->
+                    val outgoing = message.senderId == state.user?.id
+                    Column(Modifier.fillMaxWidth(), horizontalAlignment = if (outgoing) Alignment.End else Alignment.Start) {
+                        if (!outgoing) {
+                            Text("Участник", style = MeroType.Caption, color = MeroColors.SecondaryText)
+                            Spacer(Modifier.height(2.dp))
+                        }
+                        Column(
+                            Modifier.background(
+                                if (outgoing) MeroColors.Event else MeroColors.Surface,
+                                RoundedCornerShape(8.dp),
+                            ).padding(horizontal = 12.dp, vertical = 8.dp),
+                        ) {
+                            Text(
+                                if (message.isHidden) "Сообщение скрыто модератором" else message.text,
+                                style = MeroType.Body,
+                                color = if (outgoing) MeroColors.OnEvent else MeroColors.Text,
+                            )
+                            Text(
+                                messageTime(message.createdAt),
+                                style = MeroType.Caption,
+                                color = if (outgoing) MeroColors.OnEvent else MeroColors.SecondaryText,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            MeroTextField(draft, { draft = it }, "Сообщение", Modifier.weight(1f))
+            Spacer(Modifier.width(8.dp))
+            IconButton(
+                onClick = {
+                    viewModel.sendMessage(draft)
+                    draft = ""
+                },
+                enabled = draft.isNotBlank(),
+            ) {
+                Icon(
+                    painterResource(R.drawable.ic_chat),
+                    "Отправить",
+                    tint = if (draft.isNotBlank()) MeroColors.Event else MeroColors.SecondaryText,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun ProfileScreen(
+    state: MeroUiState,
+    onSettings: () -> Unit,
+    onNotifications: () -> Unit,
+    onMyEvents: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val user = state.user ?: return
+    Column(modifier.fillMaxSize().background(MeroColors.Background).verticalScroll(rememberScrollState())) {
+        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            LetterAvatar(user.firstName, MeroColors.Lecture)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text("${user.firstName} ${user.lastName}".trim(), style = MeroType.PanelTitle, color = MeroColors.Text)
+                Text("Идёт на ${state.joinedEventIds.size} события", style = MeroType.Meta, color = MeroColors.SecondaryText)
+            }
+            IconButton(onClick = onSettings) {
+                Icon(painterResource(R.drawable.ic_settings), "Настройки", tint = MeroColors.SecondaryText)
+            }
+        }
+        Text(user.phone, style = MeroType.Body, color = MeroColors.SecondaryText, modifier = Modifier.padding(horizontal = 16.dp))
+        user.city?.let {
+            Text(it, style = MeroType.Meta, color = MeroColors.SecondaryText, modifier = Modifier.padding(horizontal = 16.dp))
+        }
+        Spacer(Modifier.height(24.dp))
+        ProfileRow("Мои события", "Отметки участия и чаты", onMyEvents)
+        MeroDividerLine()
+        ProfileRow("Уведомления", "Непрочитанных: ${state.notifications.count { !it.isRead }}", onNotifications)
+        MeroDividerLine()
+        ProfileRow("Роль в Mero", user.role)
+        MeroDividerLine()
+        Spacer(Modifier.height(24.dp))
+    }
+}
+
+@Composable
+private fun ProfileRow(title: String, subtitle: String, onClick: () -> Unit = {}) {
+    Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 14.dp)) {
+        Text(title, style = MeroType.ListTitle, color = MeroColors.Text)
+        Text(subtitle, style = MeroType.Meta, color = MeroColors.SecondaryText)
+    }
+}
+
+@Composable
+fun SettingsScreen(onBack: () -> Unit, onLogout: () -> Unit) {
+    var push by remember { mutableStateOf(true) }
+    var chatNotices by remember { mutableStateOf(true) }
+    var geo by remember { mutableStateOf(true) }
+    Column(Modifier.fillMaxSize().background(MeroColors.Background).verticalScroll(rememberScrollState())) {
+        ScreenHeader("Настройки", onBack)
+        SettingSwitchRow("Push-уведомления", "Напоминания о событиях", push) { push = it }
+        MeroDividerLine()
+        SettingSwitchRow("Сообщения в чатах", "Уведомлять о новых сообщениях", chatNotices) { chatNotices = it }
+        MeroDividerLine()
+        SettingSwitchRow("Геолокация", "Показывать события рядом", geo) { geo = it }
+        MeroDividerLine()
+        Spacer(Modifier.height(24.dp))
+        Box(Modifier.align(Alignment.CenterHorizontally)) {
+            MeroTextButton("Выйти из аккаунта", onLogout, MeroColors.Danger)
+        }
+    }
+}
+
+@Composable
+fun NotificationsScreen(
+    notifications: List<AppNotification>,
+    onRead: (AppNotification) -> Unit,
+    onBack: () -> Unit,
+) {
+    Column(Modifier.fillMaxSize().background(MeroColors.Background)) {
+        ScreenHeader("Уведомления", onBack)
+        if (notifications.isEmpty()) {
+            EmptyState("Уведомлений нет", "Здесь появятся напоминания и новости событий.", Modifier.weight(1f))
+        } else {
+            LazyColumn {
+                items(notifications, key = { it.id }) { notification ->
+                    Column(
+                        Modifier.fillMaxWidth().clickable { onRead(notification) }.padding(horizontal = 16.dp, vertical = 12.dp),
+                    ) {
+                        Row(verticalAlignment = Alignment.Top) {
+                            Text(
+                                notification.title,
+                                style = MeroType.ListTitle,
+                                color = if (notification.isRead) MeroColors.SecondaryText else MeroColors.Text,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                messageTime(notification.createdAt),
+                                style = MeroType.Caption,
+                                color = if (notification.isRead) MeroColors.SecondaryText else MeroColors.Event,
+                            )
+                        }
+                        Text(notification.body, style = MeroType.Body, color = MeroColors.SecondaryText)
+                    }
+                    MeroDividerLine()
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ScreenHeader(title: String, onBack: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onClick = onBack) {
+            Icon(painterResource(R.drawable.ic_back), "Назад", tint = MeroColors.Text)
+        }
+        Text(title, style = MeroType.ScreenTitle, color = MeroColors.Text)
+    }
+}
+
+private fun messageTime(value: String): String = runCatching {
+    Instant.parse(value).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("HH:mm"))
+}.getOrElse { "" }

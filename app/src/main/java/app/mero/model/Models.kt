@@ -66,4 +66,30 @@ data class RegisterRequest(
 )
 
 @Serializable
+data class Message(
+    val id: String,
+    val chatId: String,
+    val senderId: String,
+    val text: String,
+    val createdAt: String,
+    val isHidden: Boolean = false,
+)
+
+@Serializable
+data class AppNotification(
+    val id: String,
+    val title: String,
+    val body: String,
+    val eventId: String? = null,
+    val isRead: Boolean,
+    val createdAt: String,
+)
+
+@Serializable
+data class FavoriteStatus(val eventId: String, val isFavorite: Boolean)
+
+@Serializable
+data class SendMessageRequest(val text: String)
+
+@Serializable
 data class ErrorResponse(val error: String, val message: String = error)

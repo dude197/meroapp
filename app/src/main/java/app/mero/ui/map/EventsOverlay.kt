@@ -246,16 +246,21 @@ class EventsOverlay(private val context: Context) : Overlay() {
             canvas.drawCircle(centerX, centerY, mini, borderPaint)
             drawIcon(canvas, event, centerX, centerY, mini, compact = false, selected = false)
         }
-        val badgeX = x + radius * 0.75f
-        val badgeY = y - radius * 0.75f
-        val badgeRadius = radius * 0.45f
-        circlePaint.color = meroColor(MeroColors.Text)
-        canvas.drawCircle(badgeX, badgeY, badgeRadius, circlePaint)
-        textPaint.textSize = badgeRadius * 0.85f
-        textPaint.color = meroColor(MeroColors.Background)
-        textPaint.isFakeBoldText = true
-        canvas.drawText(events.size.toString(), badgeX, baseline(badgeY), textPaint)
-        textPaint.isFakeBoldText = false
+        if (events.size > 3) {
+            val badgeX = x + radius * 0.75f
+            val badgeY = y - radius * 0.75f
+            val badgeRadius = radius * 0.45f
+            circlePaint.color = meroColor(MeroColors.Surface)
+            canvas.drawCircle(badgeX, badgeY, badgeRadius, circlePaint)
+            borderPaint.color = meroColor(MeroColors.Event)
+            borderPaint.strokeWidth = density
+            canvas.drawCircle(badgeX, badgeY, badgeRadius, borderPaint)
+            textPaint.textSize = badgeRadius * 0.85f
+            textPaint.color = meroColor(MeroColors.Event)
+            textPaint.isFakeBoldText = true
+            canvas.drawText("+${events.size - 3}", badgeX, baseline(badgeY), textPaint)
+            textPaint.isFakeBoldText = false
+        }
     }
 
     private fun drawUser(canvas: Canvas, x: Float, y: Float) {

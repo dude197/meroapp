@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -54,6 +55,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
@@ -228,7 +230,9 @@ fun MapScreen(
         onDispose { runCatching { manager.unregisterNetworkCallback(callback) } }
     }
 
-    BoxWithConstraints(modifier = modifier.fillMaxSize().background(MeroColors.Background)) {
+    BoxWithConstraints(
+        modifier = modifier.fillMaxSize().statusBarsPadding().clipToBounds().background(MeroColors.Background),
+    ) {
         val compactHeight = maxHeight < 500.dp
         AndroidView(
             modifier = Modifier.fillMaxSize(),
@@ -285,6 +289,13 @@ fun MapScreen(
                     renderState.tileSourceName = sourceName
                 }
                 map.overlayManager.tilesOverlay.setColorFilter(if (useOsmFallback) DarkOsmColorFilter else null)
+                val loadingColor = if (useOsmFallback) 230 else 17
+                map.overlayManager.tilesOverlay.setLoadingBackgroundColor(
+                    android.graphics.Color.rgb(loadingColor, loadingColor, loadingColor),
+                )
+                map.overlayManager.tilesOverlay.setLoadingLineColor(
+                    android.graphics.Color.rgb(loadingColor, loadingColor, loadingColor),
+                )
                 if (renderState.needsRebuild(filtered, displayedLocation, locationAvailable == true)) {
                     rebuildMarkers(map, filtered, displayedLocation, locationAvailable == true, onSelect, renderState.onGroup)
                 }
@@ -301,11 +312,13 @@ fun MapScreen(
         Column(
             Modifier.fillMaxWidth().background(Color.Black.copy(alpha = 0.86f)).padding(horizontal = 16.dp, vertical = 12.dp),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                MeroTextField(query, { query = it }, "Поиск событий", Modifier.weight(1f), R.drawable.ic_search)
-                Spacer(Modifier.width(8.dp))
-                IconButton(onClick = { showFilters = true }) {
-                    Icon(painterResource(R.drawable.ic_filter), "Фильтры", tint = MeroColors.Event, modifier = Modifier.size(24.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                IconButton(
+                    onClick = { showFilters = true },
+                    modifier = Modifier.background(MeroColors.Surface.copy(alpha = 0.82f), RoundedCornerShape(12.dp))
+                        .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(12.dp)),
+                ) {
+                    Icon(painterResource(R.drawable.ic_filter), "Фильтры и поиск", tint = MeroColors.Event, modifier = Modifier.size(24.dp))
                 }
             }
             if (locationAvailable == false && locationWarningVisible) {
@@ -440,6 +453,8 @@ fun MapScreen(
         ModalBottomSheet(onDismissRequest = { showFilters = false }, containerColor = MeroColors.Surface) {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
                 Text("Фильтры", style = MeroType.PanelTitle, color = MeroColors.Text)
+                Spacer(Modifier.height(16.dp))
+                MeroTextField(query, { query = it }, "Поиск событий", Modifier.fillMaxWidth(), R.drawable.ic_search)
                 Spacer(Modifier.height(16.dp))
                 Text("Категории", style = MeroType.ListTitle, color = MeroColors.Text)
                 Spacer(Modifier.height(8.dp))

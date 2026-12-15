@@ -28,6 +28,7 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="4dp"
         android:maxLines="2"
+        android:ellipsize="end"
         android:textColor="#F1F2F2"
         android:textSize="15sp"
         android:textStyle="bold" />
@@ -46,5 +47,5 @@
         android:layout_marginTop="6dp"
         android:text="Нажмите ещё раз для подробностей"
         android:textColor="#95979A"
-        android:textSize="10sp" />
+        android:textSize="12sp" />
 </LinearLayout>

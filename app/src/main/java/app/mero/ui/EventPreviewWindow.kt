@@ -1,6 +1,7 @@
 package app.mero.ui
 
 import android.view.View
+import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.TextView
 import app.mero.R
@@ -10,9 +11,16 @@ import org.osmdroid.views.MapView
 import org.osmdroid.views.overlay.Marker
 import org.osmdroid.views.overlay.infowindow.InfoWindow
 
-internal class EventPreviewWindow(map: MapView) : InfoWindow(R.layout.map_event_preview, map) {
+internal class EventPreviewWindow(private val map: MapView) : InfoWindow(R.layout.map_event_preview, map) {
     override fun onOpen(item: Any?) {
         val event = (item as? Marker)?.relatedObject as? Event ?: return
+        val density = map.resources.displayMetrics.density
+        val width = if (map.width > 0) {
+            (map.width - 32 * density).toInt().coerceAtMost((320 * density).toInt())
+        } else {
+            (260 * density).toInt()
+        }
+        view.layoutParams = ViewGroup.LayoutParams(width, ViewGroup.LayoutParams.WRAP_CONTENT)
         val photo = view.findViewById<ImageView>(R.id.eventPhoto)
         if (event.photoUrl.isNullOrBlank()) {
             photo.visibility = View.GONE

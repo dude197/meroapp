@@ -7,7 +7,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -23,7 +26,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,12 +42,13 @@ import app.mero.R
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LoginScreen(viewModel: MeroViewModel, state: MeroUiState) {
-    var showLogin by remember { mutableStateOf(false) }
-    var showRegistration by remember { mutableStateOf(false) }
+    var showLogin by rememberSaveable { mutableStateOf(false) }
+    var showRegistration by rememberSaveable { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .safeDrawingPadding()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 24.dp, vertical = 48.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -81,13 +85,13 @@ fun LoginScreen(viewModel: MeroViewModel, state: MeroUiState) {
         Spacer(Modifier.height(12.dp))
         Button(
             onClick = { showLogin = true },
-            modifier = Modifier.fillMaxWidth().height(48.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
         ) {
             Text("Войти")
         }
         OutlinedButton(
             onClick = { showRegistration = true },
-            modifier = Modifier.fillMaxWidth().height(48.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
         ) {
             Text("Создать аккаунт")
         }
@@ -113,15 +117,15 @@ fun LoginScreen(viewModel: MeroViewModel, state: MeroUiState) {
 
 @Composable
 private fun LoginForm(viewModel: MeroViewModel, state: MeroUiState) {
-    var phone by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
+    var phone by rememberSaveable { mutableStateOf("") }
+    var password by rememberSaveable { mutableStateOf("") }
     FormColumn(title = "Вход", error = state.error) {
         AuthField(phone, { phone = it }, "Телефон", KeyboardType.Phone)
         PasswordField(password) { password = it }
         Button(
             onClick = { viewModel.login(phone, password) },
             enabled = !state.loading,
-            modifier = Modifier.fillMaxWidth().height(48.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
         ) {
             Text("Войти")
         }
@@ -131,12 +135,12 @@ private fun LoginForm(viewModel: MeroViewModel, state: MeroUiState) {
 
 @Composable
 private fun RegistrationForm(viewModel: MeroViewModel, state: MeroUiState) {
-    var firstName by remember { mutableStateOf("") }
-    var lastName by remember { mutableStateOf("") }
-    var city by remember { mutableStateOf("Москва") }
-    var age by remember { mutableStateOf("") }
-    var phone by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
+    var firstName by rememberSaveable { mutableStateOf("") }
+    var lastName by rememberSaveable { mutableStateOf("") }
+    var city by rememberSaveable { mutableStateOf("Москва") }
+    var age by rememberSaveable { mutableStateOf("") }
+    var phone by rememberSaveable { mutableStateOf("") }
+    var password by rememberSaveable { mutableStateOf("") }
 
     FormColumn(title = "Создать аккаунт", error = state.error) {
         AuthField(firstName, { firstName = it }, "Имя")
@@ -150,7 +154,7 @@ private fun RegistrationForm(viewModel: MeroViewModel, state: MeroUiState) {
                 viewModel.register(phone, password, firstName, lastName, city, age.toIntOrNull())
             },
             enabled = !state.loading,
-            modifier = Modifier.fillMaxWidth().height(48.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
         ) {
             Text("Зарегистрироваться")
         }
@@ -168,6 +172,7 @@ private fun FormColumn(
         modifier = Modifier
             .fillMaxWidth()
             .verticalScroll(rememberScrollState())
+            .imePadding()
             .padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {

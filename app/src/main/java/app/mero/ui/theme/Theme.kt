@@ -23,6 +23,7 @@ object MeroColors {
     val Event = Color(0xFFE9B457)
     val Navigation = Color(0xFF8FB6E8)
     val Divider = Color(0xFF333036)
+    val ControlOutline = Color(0xFF716B76)
     val OnEvent = Color(0xFF241A08)
     val Danger = Color(0xFFD98F7A)
     val Success = Color(0xFF9DBA8F)
@@ -57,7 +58,7 @@ private val colors = darkColorScheme(
     onBackground = MeroColors.Text,
     onSurface = MeroColors.Text,
     onSurfaceVariant = MeroColors.SecondaryText,
-    outline = MeroColors.Divider,
+    outline = MeroColors.ControlOutline,
     error = MeroColors.Danger,
 )
 

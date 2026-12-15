@@ -19,11 +19,16 @@ abstract class MeroBottomSheetDialogFragment : BottomSheetDialogFragment() {
     override fun onStart() {
         super.onStart()
         val bottomSheet = dialog?.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet) ?: return
-        val height = resources.displayMetrics.heightPixels
+        val height = if (android.os.Build.VERSION.SDK_INT >= 30) {
+            requireActivity().windowManager.currentWindowMetrics.bounds.height()
+        } else {
+            resources.displayMetrics.heightPixels
+        }
+        val portrait = resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT
         bottomSheet.layoutParams.height = (height * 0.92).toInt()
         bottomSheet.requestLayout()
         BottomSheetBehavior.from(bottomSheet).apply {
-            peekHeight = (height * 0.32).toInt()
+            peekHeight = (height * if (portrait) 0.32 else 0.5).toInt()
             isFitToContents = false
             expandedOffset = (height * 0.08).toInt()
             isDraggable = true
@@ -44,7 +49,9 @@ class EventBottomSheetDialogFragment : MeroBottomSheetDialogFragment() {
             setContent {
                 MeroTheme {
                     val state by viewModel.state.collectAsStateWithLifecycle()
-                    val event = state.events.firstOrNull { it.id == requireArguments().getString(EVENT_ID) }
+                    val event = (state.events + state.joinedEvents + state.favoriteEvents).firstOrNull {
+                        it.id == requireArguments().getString(EVENT_ID)
+                    }
                     if (event != null) EventDetails(event, state, viewModel)
                     LaunchedEffect(state.activeChatEventId) {
                         if (state.activeChatEventId != null) dismissAllowingStateLoss()
@@ -55,6 +62,7 @@ class EventBottomSheetDialogFragment : MeroBottomSheetDialogFragment() {
 
     override fun onDismiss(dialog: android.content.DialogInterface) {
         viewModel.selectEvent(null)
+        viewModel.clearError()
         super.onDismiss(dialog)
     }
 
@@ -84,7 +92,8 @@ class EventListBottomSheetDialogFragment : MeroBottomSheetDialogFragment() {
                 MeroTheme {
                     val state by viewModel.state.collectAsStateWithLifecycle()
                     val ids = requireArguments().getStringArrayList(EVENT_IDS).orEmpty()
-                    val events = ids.mapNotNull { id -> state.events.firstOrNull { it.id == id } }
+                    val available = state.events + state.joinedEvents + state.favoriteEvents
+                    val events = ids.mapNotNull { id -> available.firstOrNull { it.id == id } }
                     EventListScreen(
                         title = "События в этой точке",
                         events = events,

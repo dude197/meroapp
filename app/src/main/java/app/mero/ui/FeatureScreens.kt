@@ -11,9 +11,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -28,7 +31,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -77,7 +80,7 @@ fun EventDetails(event: Event, state: MeroUiState, viewModel: MeroViewModel) {
                 }
             }
         }
-        Column(Modifier.padding(16.dp)) {
+        Column(Modifier.widthIn(max = 720.dp).align(Alignment.CenterHorizontally).padding(16.dp)) {
             Text(eventDateTime(event), style = MeroType.Time, color = MeroColors.Event)
             Spacer(Modifier.height(4.dp))
             Text(event.title, style = MeroType.EventTitle, color = MeroColors.Text)
@@ -86,7 +89,7 @@ fun EventDetails(event: Event, state: MeroUiState, viewModel: MeroViewModel) {
                 "$address · ${distanceText(event, state.userLocation)}",
                 style = MeroType.Meta,
                 color = MeroColors.SecondaryText,
-                modifier = Modifier.clickable { clipboard.setText(AnnotatedString(address)) },
+                modifier = Modifier.heightIn(min = 48.dp).clickable { clipboard.setText(AnnotatedString(address)) },
             )
             Text("Нажмите на адрес, чтобы скопировать", style = MeroType.Caption, color = MeroColors.SecondaryText)
             Spacer(Modifier.height(8.dp))
@@ -103,6 +106,10 @@ fun EventDetails(event: Event, state: MeroUiState, viewModel: MeroViewModel) {
                 style = MeroType.Meta,
                 color = MeroColors.SecondaryText,
             )
+            state.error?.let {
+                Text(it, style = MeroType.Body, color = MeroColors.Danger)
+                Spacer(Modifier.height(12.dp))
+            }
             Spacer(Modifier.height(24.dp))
             if (external) {
                 Text(
@@ -135,9 +142,14 @@ fun EventListScreen(
     onSelect: (Event) -> Unit,
     modifier: Modifier = Modifier,
     location: UserLocation? = null,
+    onBack: (() -> Unit)? = null,
 ) {
     Column(modifier.fillMaxSize().background(MeroColors.Background)) {
-        Text(title, style = MeroType.ScreenTitle, color = MeroColors.Text, modifier = Modifier.padding(16.dp))
+        if (onBack == null) {
+            Text(title, style = MeroType.ScreenTitle, color = MeroColors.Text, modifier = Modifier.padding(16.dp))
+        } else {
+            ScreenHeader(title, onBack)
+        }
         if (events.isEmpty()) {
             EmptyState("Пока пусто", emptyText, Modifier.weight(1f))
         } else {
@@ -152,13 +164,18 @@ fun EventListScreen(
 }
 
 @Composable
-fun EventChatScreen(event: Event, state: MeroUiState, viewModel: MeroViewModel) {
-    var draft by remember { mutableStateOf("") }
+fun EventChatScreen(
+    event: Event,
+    state: MeroUiState,
+    viewModel: MeroViewModel,
+    modifier: Modifier = Modifier,
+) {
+    var draft by rememberSaveable(event.id) { mutableStateOf("") }
     val listState = rememberLazyListState()
     LaunchedEffect(state.messages.size) {
         if (state.messages.isNotEmpty()) listState.animateScrollToItem(state.messages.lastIndex)
     }
-    Column(Modifier.fillMaxSize().background(MeroColors.Background)) {
+    Column(modifier.fillMaxSize().background(MeroColors.Background).imePadding()) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -167,7 +184,7 @@ fun EventChatScreen(event: Event, state: MeroUiState, viewModel: MeroViewModel) 
                 Icon(painterResource(R.drawable.ic_back), "Назад", tint = MeroColors.Text)
             }
             Column(Modifier.weight(1f)) {
-                Text(event.title, style = MeroType.ListTitle, color = MeroColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(event.title, style = MeroType.PanelTitle, color = MeroColors.Text, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text("Чат участников", style = MeroType.Meta, color = MeroColors.SecondaryText)
             }
         }
@@ -192,7 +209,7 @@ fun EventChatScreen(event: Event, state: MeroUiState, viewModel: MeroViewModel) 
                             Spacer(Modifier.height(2.dp))
                         }
                         Column(
-                            Modifier.background(
+                            Modifier.widthIn(max = 560.dp).background(
                                 if (outgoing) MeroColors.Event else MeroColors.Surface,
                                 RoundedCornerShape(8.dp),
                             ).padding(horizontal = 12.dp, vertical = 8.dp),
@@ -213,14 +230,14 @@ fun EventChatScreen(event: Event, state: MeroUiState, viewModel: MeroViewModel) 
             }
         }
         Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            MeroTextField(draft, { draft = it }, "Сообщение", Modifier.weight(1f))
+            MeroTextField(draft, { draft = it }, "Сообщение", Modifier.weight(1f), maxLines = 4)
             Spacer(Modifier.width(8.dp))
             IconButton(
                 onClick = {
                     viewModel.sendMessage(draft)
                     draft = ""
                 },
-                enabled = draft.isNotBlank(),
+                enabled = draft.isNotBlank() && !state.chatLoading,
             ) {
                 Icon(
                     painterResource(R.drawable.ic_chat),
@@ -269,25 +286,31 @@ fun ProfileScreen(
 }
 
 @Composable
-private fun ProfileRow(title: String, subtitle: String, onClick: () -> Unit = {}) {
-    Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 14.dp)) {
+private fun ProfileRow(title: String, subtitle: String, onClick: (() -> Unit)? = null) {
+    val interaction = if (onClick == null) Modifier else Modifier.clickable(onClick = onClick)
+    Column(Modifier.fillMaxWidth().then(interaction).padding(horizontal = 16.dp, vertical = 14.dp)) {
         Text(title, style = MeroType.ListTitle, color = MeroColors.Text)
         Text(subtitle, style = MeroType.Meta, color = MeroColors.SecondaryText)
     }
 }
 
 @Composable
-fun SettingsScreen(onBack: () -> Unit, onLogout: () -> Unit) {
-    var push by remember { mutableStateOf(true) }
-    var chatNotices by remember { mutableStateOf(true) }
-    var geo by remember { mutableStateOf(true) }
-    Column(Modifier.fillMaxSize().background(MeroColors.Background).verticalScroll(rememberScrollState())) {
+fun SettingsScreen(
+    onBack: () -> Unit,
+    onLogout: () -> Unit,
+    locationEnabled: Boolean,
+    onLocationEnabledChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var push by rememberSaveable { mutableStateOf(true) }
+    var chatNotices by rememberSaveable { mutableStateOf(true) }
+    Column(modifier.fillMaxSize().background(MeroColors.Background).verticalScroll(rememberScrollState())) {
         ScreenHeader("Настройки", onBack)
         SettingSwitchRow("Push-уведомления", "Напоминания о событиях", push) { push = it }
         MeroDividerLine()
         SettingSwitchRow("Сообщения в чатах", "Уведомлять о новых сообщениях", chatNotices) { chatNotices = it }
         MeroDividerLine()
-        SettingSwitchRow("Геолокация", "Показывать события рядом", geo) { geo = it }
+        SettingSwitchRow("Геолокация", "Показывать события рядом", locationEnabled, onLocationEnabledChange)
         MeroDividerLine()
         Spacer(Modifier.height(24.dp))
         Box(Modifier.align(Alignment.CenterHorizontally)) {
@@ -301,8 +324,9 @@ fun NotificationsScreen(
     notifications: List<AppNotification>,
     onRead: (AppNotification) -> Unit,
     onBack: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    Column(Modifier.fillMaxSize().background(MeroColors.Background)) {
+    Column(modifier.fillMaxSize().background(MeroColors.Background)) {
         ScreenHeader("Уведомления", onBack)
         if (notifications.isEmpty()) {
             EmptyState("Уведомлений нет", "Здесь появятся напоминания и новости событий.", Modifier.weight(1f))

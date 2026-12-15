@@ -15,9 +15,11 @@ import android.view.MotionEvent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -39,18 +41,25 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.mero.R
 import app.mero.model.Event
 import app.mero.ui.theme.MeroColors
@@ -85,18 +94,25 @@ private val MoscowFallback = GeoPoint(55.7522, 37.6156)
 fun MapScreen(
     events: List<Event>,
     location: UserLocation?,
+    locationEnabled: Boolean,
     onSelect: (Event) -> Unit,
     onLocationChange: (Double, Double) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val activity = context as FragmentActivity
-    var query by remember { mutableStateOf("") }
-    var selectedCategory by remember { mutableStateOf<String?>(null) }
-    var freeOnly by remember { mutableStateOf(false) }
-    var showFilters by remember { mutableStateOf(false) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var selectedCategory by rememberSaveable { mutableStateOf<String?>(null) }
+    var freeOnly by rememberSaveable { mutableStateOf(false) }
+    var showFilters by rememberSaveable { mutableStateOf(false) }
+    var cameraLat by rememberSaveable { mutableStateOf(MoscowFallback.latitude) }
+    var cameraLng by rememberSaveable { mutableStateOf(MoscowFallback.longitude) }
+    var cameraZoom by rememberSaveable { mutableStateOf(13.0) }
     var mapView by remember { mutableStateOf<MapView?>(null) }
-    var followLocation by remember { mutableStateOf(true) }
+    var followLocation by rememberSaveable { mutableStateOf(true) }
+    var bottomPanelHeight by remember { mutableIntStateOf(0) }
+    val density = LocalDensity.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     var displayedLocation by remember { mutableStateOf(MoscowFallback) }
     var locationAvailable by remember { mutableStateOf<Boolean?>(null) }
     var online by remember { mutableStateOf(true) }
@@ -123,9 +139,15 @@ fun MapScreen(
         )
     }
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
-        if (result.values.any { it }) locationController.start() else locationAvailable = false
+        if (locationEnabled && result.values.any { it }) locationController.start() else locationAvailable = false
     }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(locationEnabled) {
+        if (!locationEnabled) {
+            locationController.stop()
+            displayedLocation = MoscowFallback
+            locationAvailable = false
+            return@LaunchedEffect
+        }
         val permissions = arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
         if (permissions.any { ContextCompat.checkSelfPermission(context, it) == android.content.pm.PackageManager.PERMISSION_GRANTED }) {
             locationController.start()
@@ -134,6 +156,26 @@ fun MapScreen(
         }
     }
     DisposableEffect(Unit) { onDispose { locationController.stop() } }
+    DisposableEffect(lifecycleOwner, locationEnabled) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> {
+                    mapView?.onResume()
+                    if (locationEnabled) locationController.start()
+                }
+                Lifecycle.Event.ON_PAUSE -> {
+                    mapView?.onPause()
+                    locationController.stop()
+                }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            locationController.stop()
+        }
+    }
     LaunchedEffect(Unit) {
         useOsmFallback = withContext(Dispatchers.IO) { cartoRequiresApiKey() }
     }
@@ -148,7 +190,8 @@ fun MapScreen(
         onDispose { runCatching { manager.unregisterNetworkCallback(callback) } }
     }
 
-    Box(modifier = modifier.fillMaxSize().background(MeroColors.Background)) {
+    BoxWithConstraints(modifier = modifier.fillMaxSize().background(MeroColors.Background)) {
+        val compactHeight = maxHeight < 500.dp
         AndroidView(
             modifier = Modifier.fillMaxSize(),
             factory = { viewContext ->
@@ -161,8 +204,8 @@ fun MapScreen(
                 MapView(viewContext).apply {
                     setTileSource(CartoDarkTileSource)
                     setMultiTouchControls(true)
-                    controller.setZoom(13.0)
-                    controller.setCenter(MoscowFallback)
+                    controller.setZoom(cameraZoom)
+                    controller.setCenter(GeoPoint(cameraLat, cameraLng))
                     tag = MarkerRenderState()
                     setOnTouchListener { _, motionEvent ->
                         if (motionEvent.action == MotionEvent.ACTION_MOVE) followLocation = false
@@ -180,6 +223,8 @@ fun MapScreen(
                 }
                 map.setMapListener(object : MapListener {
                     override fun onScroll(event: ScrollEvent): Boolean {
+                        cameraLat = map.mapCenter.latitude
+                        cameraLng = map.mapCenter.longitude
                         map.post {
                             rebuildMarkers(map, filtered, displayedLocation, locationAvailable == true, onSelect) { group ->
                                 EventListBottomSheetDialogFragment.show(activity, group.map { it.id })
@@ -189,6 +234,7 @@ fun MapScreen(
                     }
 
                     override fun onZoom(event: ZoomEvent): Boolean {
+                        cameraZoom = map.zoomLevelDouble
                         map.post {
                             if (map.zoomLevelDouble < 12.0) clearPreview(map)
                             rebuildMarkers(map, filtered, displayedLocation, locationAvailable == true, onSelect) { group ->
@@ -200,7 +246,10 @@ fun MapScreen(
                 })
             },
             onRelease = { map ->
-                (map.tag as? MarkerRenderState)?.stop()
+                (map.tag as? MarkerRenderState)?.let {
+                    it.detached = true
+                    it.stop()
+                }
                 map.onDetach()
             },
         )
@@ -215,7 +264,7 @@ fun MapScreen(
                     Icon(painterResource(R.drawable.ic_filter), "Фильтры", tint = MeroColors.Event, modifier = Modifier.size(24.dp))
                 }
             }
-            if (categories.isNotEmpty()) {
+            if (categories.isNotEmpty() && !compactHeight) {
                 Spacer(Modifier.height(8.dp))
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     MeroChip("Все", selectedCategory == null, { selectedCategory = null })
@@ -226,16 +275,16 @@ fun MapScreen(
                     }
                 }
             }
-        }
-
-        if (locationAvailable == false) {
-            Text(
-                "Геолокация недоступна — расстояния скрыты",
-                style = MeroType.Caption,
-                color = MeroColors.Text,
-                modifier = Modifier.align(Alignment.TopCenter).padding(top = 150.dp)
-                    .background(MeroColors.Surface, RoundedCornerShape(8.dp)).padding(horizontal = 12.dp, vertical = 8.dp),
-            )
+            if (locationAvailable == false) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "Геолокация недоступна — расстояния скрыты",
+                    style = MeroType.Caption,
+                    color = MeroColors.Text,
+                    modifier = Modifier.background(MeroColors.Surface, RoundedCornerShape(8.dp))
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                )
+            }
         }
 
         IconButton(
@@ -243,7 +292,8 @@ fun MapScreen(
                 followLocation = true
                 mapView?.controller?.animateTo(displayedLocation)
             },
-            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 280.dp)
+            modifier = Modifier.align(Alignment.BottomEnd)
+                .padding(end = 16.dp, bottom = with(density) { bottomPanelHeight.toDp() } + 16.dp)
                 .background(MeroColors.Surface, RoundedCornerShape(8.dp)),
         ) {
             Icon(
@@ -266,24 +316,45 @@ fun MapScreen(
 
         Column(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                .onSizeChanged { bottomPanelHeight = it.height }
+                .then(
+                    if (compactHeight) Modifier.clickable {
+                        EventListBottomSheetDialogFragment.show(activity, filtered.map { it.id })
+                    } else Modifier,
+                )
                 .background(MeroColors.Background, RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp)),
         ) {
-            Box(Modifier.padding(top = 8.dp).size(34.dp, 3.dp).align(Alignment.CenterHorizontally)
-                .background(MeroColors.Divider, RoundedCornerShape(2.dp)))
-            Text(
-                "Рядом с вами · ${filtered.size}",
-                style = MeroType.PanelTitle,
-                color = MeroColors.Text,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-            )
-            if (filtered.isEmpty()) {
+            if (compactHeight) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "Событий: ${filtered.size}",
+                        style = MeroType.PanelTitle,
+                        color = MeroColors.Text,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text("Открыть список", style = MeroType.Button, color = MeroColors.Navigation)
+                }
+            } else {
+                Box(Modifier.padding(top = 8.dp).size(34.dp, 3.dp).align(Alignment.CenterHorizontally)
+                    .background(MeroColors.Divider, RoundedCornerShape(2.dp)))
+                Text(
+                    "Рядом с вами · ${filtered.size}",
+                    style = MeroType.PanelTitle,
+                    color = MeroColors.Text,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                )
+            }
+            if (!compactHeight && filtered.isEmpty()) {
                 Text(
                     "События не найдены. Измените поиск или фильтры.",
                     style = MeroType.Meta,
                     color = MeroColors.SecondaryText,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                 )
-            } else {
+            } else if (!compactHeight) {
                 filtered.take(2).forEachIndexed { index, event ->
                     EventRow(event, { onSelect(event) }, location = location)
                     if (index == 0 && filtered.size > 1) MeroDividerLine()
@@ -370,6 +441,7 @@ private fun ByteArray.toHexString() = joinToString("") { "%02x".format(it) }
 
 private class MarkerRenderState {
     var selectedEventId: String? = null
+    var detached = false
     val drawables = mutableListOf<MapMarkerDrawable>()
     fun stop() {
         drawables.forEach { it.stop() }
@@ -386,6 +458,7 @@ private fun rebuildMarkers(
     onGroup: (List<Event>) -> Unit,
 ) {
     val renderState = map.tag as? MarkerRenderState ?: MarkerRenderState().also { map.tag = it }
+    if (renderState.detached) return
     renderState.stop()
     map.overlays.clear()
     val selectedEvents = selectMapEvents(events).filter {
@@ -472,6 +545,13 @@ private class MapLocationController(
     @SuppressLint("MissingPermission")
     fun start() {
         if (started) return
+        val granted = listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION).any {
+            ContextCompat.checkSelfPermission(context, it) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        }
+        if (!granted) {
+            onUnavailable()
+            return
+        }
         started = true
         val request = LocationRequest.Builder(Priority.PRIORITY_BALANCED_POWER_ACCURACY, 12_000L).build()
         client.requestLocationUpdates(request, callback, Looper.getMainLooper())

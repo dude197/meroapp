@@ -6,14 +6,18 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -27,15 +31,20 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.mero.R
@@ -87,7 +96,7 @@ fun MeroPrimaryButton(
 ) {
     Button(
         onClick = onClick,
-        modifier = modifier.height(48.dp),
+        modifier = modifier.heightIn(min = 48.dp),
         enabled = enabled,
         shape = RoundedCornerShape(8.dp),
         colors = ButtonDefaults.buttonColors(containerColor = MeroColors.Event, contentColor = MeroColors.OnEvent),
@@ -105,7 +114,7 @@ fun MeroSecondaryButton(
 ) {
     Box(
         modifier = modifier
-            .height(44.dp)
+            .heightIn(min = 48.dp)
             .border(1.dp, color.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
             .clip(RoundedCornerShape(8.dp))
             .clickable(onClick = onClick)
@@ -131,10 +140,11 @@ fun MeroChip(
 ) {
     Box(
         modifier = modifier
-            .height(32.dp)
+            .heightIn(min = 32.dp)
+            .minimumInteractiveComponentSize()
             .clip(CircleShape)
             .background(if (selected) selectedColor else Color.Transparent)
-            .border(1.dp, if (selected) selectedColor else MeroColors.Divider, CircleShape)
+            .border(1.dp, if (selected) selectedColor else MeroColors.ControlOutline, CircleShape)
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp),
         contentAlignment = Alignment.Center,
@@ -152,15 +162,17 @@ fun MeroTextField(
     @DrawableRes leadingIcon: Int? = null,
     keyboardType: KeyboardType = KeyboardType.Text,
     password: Boolean = false,
+    maxLines: Int = 1,
 ) {
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
-        modifier = modifier.height(56.dp),
+        modifier = modifier.heightIn(min = 56.dp).semantics { contentDescription = placeholder },
         placeholder = { Text(placeholder, style = MeroType.Body, color = MeroColors.SecondaryText) },
         textStyle = MeroType.Body.copy(color = MeroColors.Text),
         shape = RoundedCornerShape(8.dp),
-        singleLine = true,
+        singleLine = maxLines == 1,
+        maxLines = maxLines,
         keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
         visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
         leadingIcon = leadingIcon?.let { icon ->
@@ -177,7 +189,7 @@ fun MeroTextField(
             focusedContainerColor = MeroColors.Surface,
             unfocusedContainerColor = MeroColors.Surface,
             focusedBorderColor = MeroColors.Navigation,
-            unfocusedBorderColor = MeroColors.Divider,
+            unfocusedBorderColor = MeroColors.ControlOutline,
             cursorColor = MeroColors.Event,
         ),
     )
@@ -191,42 +203,80 @@ fun EventRow(
     location: UserLocation? = null,
 ) {
     val ended = event.status != "active"
-    Row(
-        modifier = modifier.fillMaxWidth().clickable(onClick = onClick).padding(16.dp),
-        verticalAlignment = Alignment.Top,
-    ) {
-        Text(
-            eventTime(event),
-            style = MeroType.Time,
-            color = if (ended) MeroColors.SecondaryText else MeroColors.Event,
-            modifier = Modifier.width(52.dp),
-        )
-        Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(6.dp).background(eventCategoryColor(event)))
-                Spacer(Modifier.width(6.dp))
-                Text(event.tag, style = MeroType.Meta, color = MeroColors.SecondaryText)
+    val fontScale = LocalDensity.current.fontScale
+    BoxWithConstraints(modifier.fillMaxWidth().clickable(onClick = onClick).padding(16.dp)) {
+        if (fontScale > 1.3f || maxWidth < 340.dp) {
+            Column {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        eventTime(event),
+                        style = MeroType.Time,
+                        color = if (ended) MeroColors.SecondaryText else MeroColors.Event,
+                        maxLines = 1,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    CategoryLabel(event, Modifier.weight(1f))
+                    Spacer(Modifier.width(8.dp))
+                    PriceText(event)
+                }
+                Spacer(Modifier.height(4.dp))
+                EventBody(event, location)
             }
-            Spacer(Modifier.height(2.dp))
-            Text(
-                event.title,
-                style = MeroType.ListTitle,
-                color = if (ended) MeroColors.SecondaryText else MeroColors.Text,
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                "${event.address ?: event.city} · ${distanceText(event, location)}",
-                style = MeroType.Meta,
-                color = MeroColors.SecondaryText,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+        } else {
+            Row(verticalAlignment = Alignment.Top) {
+                Text(
+                    eventTime(event),
+                    style = MeroType.Time,
+                    color = if (ended) MeroColors.SecondaryText else MeroColors.Event,
+                    modifier = Modifier.width(52.dp),
+                    maxLines = 1,
+                )
+                Column(Modifier.weight(1f)) {
+                    CategoryLabel(event)
+                    EventBody(event, location)
+                }
+                Spacer(Modifier.width(8.dp))
+                PriceText(event)
+            }
         }
-        Spacer(Modifier.width(8.dp))
-        PriceText(event)
     }
+}
+
+@Composable
+private fun CategoryLabel(event: Event, modifier: Modifier = Modifier) {
+    Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(6.dp).background(eventCategoryColor(event)))
+        Spacer(Modifier.width(6.dp))
+        Text(
+            event.tag,
+            style = MeroType.Meta,
+            color = MeroColors.SecondaryText,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+@Composable
+private fun EventBody(event: Event, location: UserLocation?) {
+    val ended = event.status != "active"
+    Spacer(Modifier.height(2.dp))
+    Text(
+        event.title,
+        style = MeroType.ListTitle,
+        color = if (ended) MeroColors.SecondaryText else MeroColors.Text,
+        maxLines = 3,
+        overflow = TextOverflow.Ellipsis,
+    )
+    Spacer(Modifier.height(2.dp))
+    Text(
+        "${event.address ?: event.city} · ${distanceText(event, location)}",
+        style = MeroType.Meta,
+        color = MeroColors.SecondaryText,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
 }
 
 @Composable
@@ -237,7 +287,14 @@ fun PriceText(event: Event) {
         event.price == null -> "цена не указана" to MeroColors.SecondaryText
         else -> "${event.price.toInt()} ₽" to MeroColors.Text
     }
-    Text(text, style = MeroType.Meta, color = color)
+    Text(
+        text,
+        style = MeroType.Meta,
+        color = color,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.widthIn(max = 104.dp),
+    )
 }
 
 @Composable
@@ -301,7 +358,8 @@ enum class MeroTab(val title: String, @DrawableRes val icon: Int) {
 
 @Composable
 fun MeroBottomBar(current: MeroTab, onSelect: (MeroTab) -> Unit) {
-    Column(Modifier.background(MeroColors.Background)) {
+    val largeFont = LocalDensity.current.fontScale > 1.3f
+    Column(Modifier.background(MeroColors.Background).navigationBarsPadding()) {
         MeroDividerLine()
         Row(
             modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
@@ -311,11 +369,20 @@ fun MeroBottomBar(current: MeroTab, onSelect: (MeroTab) -> Unit) {
                 val active = tab == current
                 val color = if (active) MeroColors.Event else MeroColors.SecondaryText
                 Column(
-                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { onSelect(tab) }.padding(horizontal = 12.dp, vertical = 4.dp),
+                    modifier = Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).clickable { onSelect(tab) }.padding(horizontal = 4.dp, vertical = 4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Icon(painterResource(tab.icon), tab.title, tint = color, modifier = Modifier.size(24.dp))
-                    Text(tab.title, style = MeroType.Caption, color = color)
+                    if (!largeFont) {
+                        Text(
+                            tab.title,
+                            style = MeroType.Caption,
+                            color = color,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
                 }
             }
         }

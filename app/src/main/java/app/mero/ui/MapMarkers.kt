@@ -105,7 +105,7 @@ internal class EventMarkerDrawable(
     private val sizeDp = when {
         hot -> 58
         live -> 52
-        else -> 44
+        else -> 48
     }
     private val animator = ValueAnimator.ofFloat(0f, 1f)
     private var progress = 0f
@@ -174,8 +174,8 @@ internal class EventMarkerDrawable(
 
 internal class ClusterMarkerDrawable(map: MapView, private val count: Int) : MapMarkerDrawable() {
     private val density = map.resources.displayMetrics.density
-    override fun getIntrinsicWidth() = (44 * density).toInt()
-    override fun getIntrinsicHeight() = (44 * density).toInt()
+    override fun getIntrinsicWidth() = (48 * density).toInt()
+    override fun getIntrinsicHeight() = (48 * density).toInt()
 
     override fun draw(canvas: Canvas) {
         val cx = bounds.exactCenterX()
@@ -225,8 +225,8 @@ internal class MultiMarkerDrawable(map: MapView, private val events: List<Event>
 
 internal class UserLocationDrawable(map: MapView, private val available: Boolean) : MapMarkerDrawable() {
     private val density = map.resources.displayMetrics.density
-    override fun getIntrinsicWidth() = (30 * density).toInt()
-    override fun getIntrinsicHeight() = (30 * density).toInt()
+    override fun getIntrinsicWidth() = (48 * density).toInt()
+    override fun getIntrinsicHeight() = (48 * density).toInt()
 
     override fun draw(canvas: Canvas) {
         val cx = bounds.exactCenterX()

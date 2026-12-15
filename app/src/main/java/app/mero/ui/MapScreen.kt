@@ -16,6 +16,7 @@ import android.view.MotionEvent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -52,6 +53,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -238,6 +241,9 @@ fun MapScreen(
                 }
                 MapView(viewContext).apply {
                     setTileSource(CartoDarkTileSource)
+                    setBackgroundColor(android.graphics.Color.rgb(17, 17, 17))
+                    overlayManager.tilesOverlay.setLoadingBackgroundColor(android.graphics.Color.rgb(17, 17, 17))
+                    overlayManager.tilesOverlay.setLoadingLineColor(android.graphics.Color.rgb(17, 17, 17))
                     setMultiTouchControls(true)
                     controller.setZoom(cameraZoom)
                     controller.setCenter(GeoPoint(cameraLat, cameraLng))
@@ -298,11 +304,6 @@ fun MapScreen(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 MeroTextField(query, { query = it }, "Поиск событий", Modifier.weight(1f), R.drawable.ic_search)
                 Spacer(Modifier.width(8.dp))
-                IconButton(onClick = {
-                    EventListBottomSheetDialogFragment.show(activity, filtered.map { it.id })
-                }) {
-                    Icon(painterResource(R.drawable.ic_all), "Открыть список событий", tint = MeroColors.Navigation)
-                }
                 IconButton(onClick = { showFilters = true }) {
                     Icon(painterResource(R.drawable.ic_filter), "Фильтры", tint = MeroColors.Event, modifier = Modifier.size(24.dp))
                 }
@@ -333,7 +334,8 @@ fun MapScreen(
             },
             modifier = Modifier.align(Alignment.BottomEnd)
                 .padding(end = 16.dp, bottom = with(density) { bottomPanelHeight.toDp() } + 16.dp)
-                .background(MeroColors.Surface, RoundedCornerShape(8.dp)),
+                .background(MeroColors.Surface.copy(alpha = 0.82f), RoundedCornerShape(12.dp))
+                .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(12.dp)),
         ) {
             Icon(
                 painterResource(R.drawable.ic_location),
@@ -358,6 +360,8 @@ fun MapScreen(
         Column(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                 .onSizeChanged { bottomPanelHeight = it.height }
+                .padding(horizontal = 12.dp, vertical = 10.dp)
+                .clip(RoundedCornerShape(18.dp))
                 .clickable {
                     if (compactHeight) {
                         EventListBottomSheetDialogFragment.show(activity, filtered.map { it.id })
@@ -365,7 +369,16 @@ fun MapScreen(
                         nearbyExpanded = !nearbyExpanded
                     }
                 }
-                .background(MeroColors.Background, RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp)),
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            MeroColors.Surface.copy(alpha = 0.84f),
+                            MeroColors.Background.copy(alpha = 0.68f),
+                        ),
+                    ),
+                    RoundedCornerShape(18.dp),
+                )
+                .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(18.dp)),
         ) {
             if (compactHeight) {
                 Row(
@@ -411,6 +424,13 @@ fun MapScreen(
                 filtered.take(2).forEachIndexed { index, event ->
                     EventRow(event, { onSelect(event) }, location = location)
                     if (index == 0 && filtered.size > 1) MeroDividerLine()
+                }
+                if (filtered.size > 2) {
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        MeroTextButton("Все события: ${filtered.size}", {
+                            EventListBottomSheetDialogFragment.show(activity, filtered.map { it.id })
+                        })
+                    }
                 }
             }
         }
@@ -697,7 +717,7 @@ private fun rebuildMarkers(
         renderState.drawables += drawable
         marker.icon = drawable
         marker.setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
-        if (group.events.size == 1) marker.infoWindow = EventPreviewWindow(map)
+        if (group.events.size == 1) marker.infoWindow = EventPreviewWindow(map, onSelect)
         marker.setOnMarkerClickListener { clicked, _ ->
             when {
                 group.events.size > 1 && !isMulti -> {
@@ -712,6 +732,7 @@ private fun rebuildMarkers(
                     clicked.icon = createEventMarkerDrawable(map, event, true) { renderState.animationProgress }.also {
                         renderState.drawables += it
                     }
+                    map.controller.animateTo(clicked.position)
                     clicked.showInfoWindow()
                     map.invalidate()
                 }

@@ -3,6 +3,8 @@
     android:layout_width="260dp"
     android:layout_height="wrap_content"
     android:background="@drawable/map_preview_background"
+    android:clickable="true"
+    android:focusable="true"
     android:orientation="vertical"
     android:padding="12dp">
 
@@ -45,7 +47,7 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginTop="6dp"
-        android:text="Нажмите ещё раз для подробностей"
+        android:text="Нажмите, чтобы открыть подробности"
         android:textColor="#95979A"
         android:textSize="12sp" />
 </LinearLayout>

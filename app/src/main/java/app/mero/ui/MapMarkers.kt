@@ -317,8 +317,19 @@ private fun eventIconDrawable(map: MapView, event: Event): Drawable? {
         "nature" -> R.drawable.ic_nature
         "kids" -> R.drawable.ic_kids
         "hot", "star" -> R.drawable.ic_hot
-        "event" -> R.drawable.ic_all
-        else -> null
+        "event" -> R.drawable.ic_event
+        else -> when {
+            event.tag.contains("концерт", true) || event.tag.contains("музык", true) -> R.drawable.ic_concert
+            event.tag.contains("выстав", true) || event.tag.contains("искус", true) -> R.drawable.ic_art
+            event.tag.contains("лекц", true) || event.tag.contains("образ", true) -> R.drawable.ic_study
+            event.tag.contains("спорт", true) -> R.drawable.ic_sport
+            event.tag.contains("еда", true) -> R.drawable.ic_food
+            event.tag.contains("кино", true) -> R.drawable.ic_cinema
+            event.tag.contains("экскурс", true) || event.tag.contains("природ", true) -> R.drawable.ic_nature
+            event.tag.contains("дет", true) -> R.drawable.ic_kids
+            event.tag.contains("нетворк", true) -> R.drawable.ic_networking
+            else -> R.drawable.ic_event
+        }
     }
     return resource?.let {
         ContextCompat.getDrawable(map.context, it)?.mutate()?.apply { setTint(Color.WHITE) }

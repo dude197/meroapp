@@ -11,7 +11,10 @@ import org.osmdroid.views.MapView
 import org.osmdroid.views.overlay.Marker
 import org.osmdroid.views.overlay.infowindow.InfoWindow
 
-internal class EventPreviewWindow(private val map: MapView) : InfoWindow(R.layout.map_event_preview, map) {
+internal class EventPreviewWindow(
+    private val map: MapView,
+    private val onOpenDetails: (Event) -> Unit,
+) : InfoWindow(R.layout.map_event_preview, map) {
     override fun onOpen(item: Any?) {
         val event = (item as? Marker)?.relatedObject as? Event ?: return
         val density = map.resources.displayMetrics.density
@@ -43,6 +46,10 @@ internal class EventPreviewWindow(private val map: MapView) : InfoWindow(R.layou
             else -> "${event.price.toInt()} ₽"
         }
         view.findViewById<TextView>(R.id.eventMeta).text = "${eventDateTime(event)} · $price"
+        view.setOnClickListener {
+            close()
+            onOpenDetails(event)
+        }
     }
 
     override fun onClose() = Unit

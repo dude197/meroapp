@@ -152,7 +152,7 @@ class EventsOverlay(private val context: Context) : Overlay() {
             when (item) {
                 is DisplayItem.Cluster -> {
                     val size = MarkerSizes.base(zoom) * 1.25f * density
-                    drawCluster(canvas, x, y, size, item.events.size)
+                    drawCluster(canvas, x, y, size, item.events)
                     hitBoxes += HitBox(item, x, y, max(size / 2, 24 * density))
                 }
                 is DisplayItem.Multi -> {
@@ -217,7 +217,7 @@ class EventsOverlay(private val context: Context) : Overlay() {
         drawIcon(canvas, event, x, y, circleRadius, compact, selected)
     }
 
-    private fun drawCluster(canvas: Canvas, x: Float, y: Float, size: Float, count: Int) {
+    private fun drawCluster(canvas: Canvas, x: Float, y: Float, size: Float, events: List<Event>) {
         val radius = size / 2
         circlePaint.color = meroColor(MeroColors.Surface)
         canvas.drawCircle(x, y, radius, circlePaint)
@@ -227,40 +227,41 @@ class EventsOverlay(private val context: Context) : Overlay() {
         textPaint.textSize = radius * 0.7f
         textPaint.color = meroColor(MeroColors.Event)
         textPaint.isFakeBoldText = true
-        canvas.drawText(count.toString(), x, baseline(y), textPaint)
+        canvas.drawText(events.size.toString(), x, baseline(y), textPaint)
         textPaint.isFakeBoldText = false
+        drawGroupStatus(canvas, x, y, radius, events)
     }
 
     private fun drawMulti(canvas: Canvas, x: Float, y: Float, size: Float, events: List<Event>) {
         val radius = size / 2
-        val mini = radius * 0.52f
-        val offsets = listOf(-0.28f to 0f, 0.28f to 0f, 0f to -0.26f)
-        events.take(3).forEachIndexed { index, event ->
-            val (dx, dy) = offsets[index]
-            val centerX = x + dx * size
-            val centerY = y + dy * size
-            circlePaint.color = meroColor(eventCategoryColor(event))
-            canvas.drawCircle(centerX, centerY, mini, circlePaint)
-            borderPaint.color = withAlpha(Color.WHITE, 0.4f)
-            borderPaint.strokeWidth = density
-            canvas.drawCircle(centerX, centerY, mini, borderPaint)
-            drawIcon(canvas, event, centerX, centerY, mini, compact = false, selected = false)
+        borderPaint.color = withAlpha(meroColor(MeroColors.Navigation), 0.45f)
+        borderPaint.strokeWidth = density
+        canvas.drawCircle(x, y, radius, borderPaint)
+        circlePaint.color = meroColor(MeroColors.Surface)
+        canvas.drawCircle(x, y, radius * 0.84f, circlePaint)
+        borderPaint.color = meroColor(MeroColors.Event)
+        borderPaint.strokeWidth = 2 * density
+        canvas.drawCircle(x, y, radius * 0.84f, borderPaint)
+        textPaint.textSize = radius * 0.72f
+        textPaint.color = meroColor(MeroColors.Text)
+        textPaint.isFakeBoldText = true
+        canvas.drawText(events.size.toString(), x, baseline(y), textPaint)
+        textPaint.isFakeBoldText = false
+        drawGroupStatus(canvas, x, y, radius, events)
+    }
+
+    private fun drawGroupStatus(canvas: Canvas, x: Float, y: Float, radius: Float, events: List<Event>) {
+        val color = when {
+            events.any { it.isHot && it.status == "active" } -> meroColor(MeroColors.Danger)
+            events.any { it.id in liveIds } -> meroColor(MeroColors.Success)
+            else -> return
         }
-        if (events.size > 3) {
-            val badgeX = x + radius * 0.75f
-            val badgeY = y - radius * 0.75f
-            val badgeRadius = radius * 0.45f
-            circlePaint.color = meroColor(MeroColors.Surface)
-            canvas.drawCircle(badgeX, badgeY, badgeRadius, circlePaint)
-            borderPaint.color = meroColor(MeroColors.Event)
-            borderPaint.strokeWidth = density
-            canvas.drawCircle(badgeX, badgeY, badgeRadius, borderPaint)
-            textPaint.textSize = badgeRadius * 0.85f
-            textPaint.color = meroColor(MeroColors.Event)
-            textPaint.isFakeBoldText = true
-            canvas.drawText("+${events.size - 3}", badgeX, baseline(badgeY), textPaint)
-            textPaint.isFakeBoldText = false
-        }
+        val dotX = x + radius * 0.68f
+        val dotY = y - radius * 0.68f
+        circlePaint.color = meroColor(MeroColors.Surface)
+        canvas.drawCircle(dotX, dotY, 6 * density, circlePaint)
+        circlePaint.color = color
+        canvas.drawCircle(dotX, dotY, 4 * density, circlePaint)
     }
 
     private fun drawUser(canvas: Canvas, x: Float, y: Float) {
@@ -296,7 +297,7 @@ class EventsOverlay(private val context: Context) : Overlay() {
             icon.draw(canvas)
         } else {
             textPaint.textSize = (if (compact) 10f else if (selected) 20f else 16f) * density
-            textPaint.color = Color.WHITE
+            textPaint.color = meroColor(MeroColors.OnEvent)
             canvas.drawText(event.emoji, x, baseline(y), textPaint)
         }
     }
@@ -325,7 +326,7 @@ class EventsOverlay(private val context: Context) : Overlay() {
                 else -> R.drawable.ic_event
             }
         }
-        return ContextCompat.getDrawable(context, resource)?.mutate()?.apply { setTint(Color.WHITE) }
+        return ContextCompat.getDrawable(context, resource)?.mutate()?.apply { setTint(meroColor(MeroColors.OnEvent)) }
     }
 
     override fun onSingleTapConfirmed(event: MotionEvent, mapView: MapView): Boolean {

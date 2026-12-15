@@ -50,16 +50,18 @@ object EventClusterer {
 
     fun build(all: List<Event>, zoom: Double): List<DisplayItem> {
         val sorted = all.sortedWith(
-            compareByDescending<Event> { it.isHot }
+            compareByDescending<Event> { it.isHot && it.status == "active" }
                 .thenByDescending { it.isLive }
                 .thenBy { it.startInstant() ?: Instant.MAX },
         )
-        val short = sorted.filterNot { it.isLongRunning }
-        val long = sorted.filter { it.isLongRunning }
-        val display = (short.take(MAX_MARKERS - MAX_LONG_RUNNING) + long.take(MAX_LONG_RUNNING)).toMutableList()
-        if (display.size < MAX_MARKERS && long.size > MAX_LONG_RUNNING) {
-            display += long.drop(MAX_LONG_RUNNING).take(MAX_MARKERS - display.size)
+        val exactGroups = sorted.groupBy { it.lat to it.lng }.values
+        val short = exactGroups.filter { group -> group.none { it.isLongRunning } }
+        val long = exactGroups.filter { group -> group.any { it.isLongRunning } }
+        val selectedGroups = (short.take(MAX_MARKERS - MAX_LONG_RUNNING) + long.take(MAX_LONG_RUNNING)).toMutableList()
+        if (selectedGroups.size < MAX_MARKERS) {
+            selectedGroups += (short + long).filter { it !in selectedGroups }.take(MAX_MARKERS - selectedGroups.size)
         }
+        val display = selectedGroups.flatten()
 
         val threshold = threshold(zoom)
         val used = BooleanArray(display.size)

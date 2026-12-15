@@ -15,14 +15,16 @@ class MapMarkersTest {
     @Test
     fun mapSelectionKeepsFiftyShortAndTenLongEvents() {
         val start = Instant.now().plus(1, ChronoUnit.DAYS)
-        val short = List(65) { index -> event("short-$index", startAt = start.toString()) }
+        val short = List(65) { index ->
+            event("short-$index", startAt = start.toString()).copy(lat = 55.0 + index * 0.01)
+        }
         val long = List(12) { index ->
             event(
                 "long-$index",
                 tag = "Выставка",
                 startAt = start.toString(),
                 endAt = start.plus(8, ChronoUnit.DAYS).toString(),
-            )
+            ).copy(lng = 37.0 + index * 0.01)
         }
 
         val selected = EventClusterer.build(short + long, 15.0).flatMap { item ->
@@ -36,6 +38,16 @@ class MapMarkersTest {
         assertEquals(60, selected.size)
         assertEquals(50, selected.count { it.id.startsWith("short-") })
         assertEquals(10, selected.count { it.id.startsWith("long-") })
+    }
+
+    @Test
+    fun onePlaceKeepsAllEventsEvenAboveMarkerQuota() {
+        val events = List(100) { index -> event("same-$index") }
+
+        val items = EventClusterer.build(events, zoom = 14.0)
+
+        assertEquals(1, items.size)
+        assertEquals(100, (items.single() as DisplayItem.Multi).events.size)
     }
 
     @Test

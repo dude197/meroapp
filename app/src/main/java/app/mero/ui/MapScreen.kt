@@ -135,6 +135,7 @@ fun MapScreen(
     var nearbyExpanded by rememberSaveable { mutableStateOf(false) }
     var locationWarningVisible by rememberSaveable { mutableStateOf(true) }
     var bottomPanelHeight by remember { mutableIntStateOf(0) }
+    var topOverlayHeight by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var displayedLocation by remember { mutableStateOf(MoscowFallback) }
@@ -222,10 +223,16 @@ fun MapScreen(
     }
     DisposableEffect(context) {
         val manager = context.getSystemService(ConnectivityManager::class.java)
-        online = manager.activeNetwork?.let { manager.getNetworkCapabilities(it)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) } == true
+        fun updateOnline() {
+            online = manager.activeNetwork?.let {
+                manager.getNetworkCapabilities(it)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+            } == true
+        }
+        updateOnline()
         val callback = object : ConnectivityManager.NetworkCallback() {
-            override fun onAvailable(network: Network) { online = true }
-            override fun onLost(network: Network) { online = manager.activeNetwork != null }
+            override fun onAvailable(network: Network) { updateOnline() }
+            override fun onLost(network: Network) { updateOnline() }
+            override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) { updateOnline() }
         }
         runCatching { manager.registerDefaultNetworkCallback(callback) }
         onDispose { runCatching { manager.unregisterNetworkCallback(callback) } }
@@ -324,6 +331,7 @@ fun MapScreen(
                     runtime.callout.hide()
                     runtime.overlay.select(null)
                 }
+                runtime.callout.setReservedInsets(topOverlayHeight.toFloat(), bottomPanelHeight.toFloat())
                 runtime.callout.reposition()
             },
             onRelease = { frame ->
@@ -337,7 +345,8 @@ fun MapScreen(
         )
 
         Column(
-            Modifier.fillMaxWidth().background(Color.Black.copy(alpha = 0.86f)).padding(horizontal = 16.dp, vertical = 12.dp),
+            Modifier.fillMaxWidth().onSizeChanged { topOverlayHeight = it.height }
+                .background(Color.Black.copy(alpha = 0.86f)).padding(horizontal = 16.dp, vertical = 12.dp),
         ) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 IconButton(
@@ -719,6 +728,7 @@ private class MapLocationController(
 
     fun stop() {
         started = false
+        lastPoint = null
         cancellation?.cancel()
         handler.removeCallbacksAndMessages(null)
         client.removeLocationUpdates(callback)

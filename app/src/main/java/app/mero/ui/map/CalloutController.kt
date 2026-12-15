@@ -16,6 +16,8 @@ class CalloutController(
     private val density: Float,
 ) {
     private var event: Event? = null
+    private var topInset = 0f
+    private var bottomInset = 0f
     var onOpen: ((Event) -> Unit)? = null
 
     init {
@@ -50,18 +52,35 @@ class CalloutController(
 
     fun selectedEventId(): String? = event?.id
 
+    fun setReservedInsets(top: Float, bottom: Float) {
+        topInset = top
+        bottomInset = bottom
+    }
+
     fun reposition() {
         val current = event ?: return
         if (mapView.zoomLevelDouble < 12) {
             hide()
             return
         }
+        val availableWidth = (mapView.width - 16 * density).toInt().coerceAtLeast(1)
+        if (callout.layoutParams.width > availableWidth) {
+            callout.layoutParams = callout.layoutParams.apply { width = availableWidth }
+            callout.requestLayout()
+        }
         val point = mapView.projection.toPixels(GeoPoint(current.lat, current.lng), null)
         val markerRadius = MarkerSizes.of(current, mapView.zoomLevelDouble) * density / 2
         val horizontal = point.x - callout.width / 2f
         val maxX = (mapView.width - callout.width - 8 * density).coerceAtLeast(8 * density)
         callout.translationX = horizontal.coerceIn(8 * density, maxX)
+        val top = topInset + 8 * density
+        val bottom = (mapView.height - bottomInset - callout.height - 8 * density).coerceAtLeast(top)
         val above = point.y - callout.height - markerRadius - 2 * density
-        callout.translationY = if (above >= 8 * density) above else point.y + markerRadius + 8 * density
+        val below = point.y + markerRadius + 8 * density
+        callout.translationY = when {
+            above in top..bottom -> above
+            below in top..bottom -> below
+            else -> above.coerceIn(top, bottom)
+        }
     }
 }

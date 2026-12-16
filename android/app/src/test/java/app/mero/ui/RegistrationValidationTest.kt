@@ -17,4 +17,15 @@ class RegistrationValidationTest {
         assertFalse(isValidRegistrationPhone("+1 999 123 4567"))
         assertFalse(isValidRegistrationPhone(""))
     }
+
+    @Test
+    fun acceptsOnlyAgeFromFourteenToOneHundredTwenty() {
+        assertTrue(isValidRegistrationAge("14"))
+        assertTrue(isValidRegistrationAge("25"))
+        assertTrue(isValidRegistrationAge("120"))
+        assertFalse(isValidRegistrationAge("13"))
+        assertFalse(isValidRegistrationAge("121"))
+        assertFalse(isValidRegistrationAge(""))
+        assertFalse(isValidRegistrationAge("abc"))
+    }
 }

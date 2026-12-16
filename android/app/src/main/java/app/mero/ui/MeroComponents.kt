@@ -373,19 +373,26 @@ fun EmptyState(title: String, subtitle: String, modifier: Modifier = Modifier) {
 
 @Composable
 fun MeroWordmark(modifier: Modifier = Modifier) {
-    Text(
-        text = "Mero",
-        modifier = modifier,
-        style = MeroType.EventTitle.copy(
-            fontSize = 64.sp,
-            lineHeight = 68.sp,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = (-1).sp,
-        ),
-        color = MeroColors.Text,
-        maxLines = 1,
-        softWrap = false,
-    )
+    BoxWithConstraints(
+        modifier = modifier.fillMaxWidth(),
+        contentAlignment = Alignment.Center,
+    ) {
+        val density = LocalDensity.current
+        val widthLimitedFontSize = with(density) { maxWidth.toSp() / 2.7f }
+        val fontSize = if (widthLimitedFontSize.value < 64f) widthLimitedFontSize else 64.sp
+        Text(
+            text = "Mero",
+            style = MeroType.EventTitle.copy(
+                fontSize = fontSize,
+                lineHeight = fontSize * 1.0625f,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = fontSize * -0.015625f,
+            ),
+            color = MeroColors.Text,
+            maxLines = 1,
+            softWrap = false,
+        )
+    }
 }
 
 enum class MeroTab(val title: String, @DrawableRes val icon: Int) {

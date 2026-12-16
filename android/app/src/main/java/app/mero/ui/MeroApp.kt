@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -38,15 +39,44 @@ fun MeroApp(viewModel: MeroViewModel = viewModel()) {
     }
     when {
         showSplash -> MeroSplashScreen()
-        state.user == null -> LoginScreen(viewModel, state)
+        state.user == null -> AuthContent(viewModel, state)
         else -> MainContent(viewModel, state)
+    }
+}
+
+@Composable
+private fun AuthContent(viewModel: MeroViewModel, state: MeroUiState) {
+    var showRegistration by rememberSaveable { mutableStateOf(false) }
+
+    if (showRegistration) {
+        RegistrationScreen(
+            viewModel = viewModel,
+            state = state,
+            onBack = {
+                viewModel.clearError()
+                showRegistration = false
+            },
+        )
+    } else {
+        LoginScreen(
+            viewModel = viewModel,
+            state = state,
+            onCreateAccount = {
+                viewModel.clearError()
+                showRegistration = true
+            },
+        )
     }
 }
 
 @Composable
 private fun MeroSplashScreen() {
     Box(
-        modifier = Modifier.fillMaxSize().background(MeroColors.Background).padding(24.dp),
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MeroColors.Background)
+            .safeDrawingPadding()
+            .padding(24.dp),
         contentAlignment = Alignment.Center,
     ) {
         MeroWordmark()

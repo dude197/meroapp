@@ -1,6 +1,7 @@
 package app.mero.ui
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -38,6 +39,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.mero.R
+import app.mero.ui.theme.MeroColors
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -48,23 +50,17 @@ fun LoginScreen(viewModel: MeroViewModel, state: MeroUiState) {
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .background(MeroColors.Background)
             .safeDrawingPadding()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 24.dp, vertical = 48.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(24.dp),
+        verticalArrangement = Arrangement.spacedBy(24.dp, Alignment.CenterVertically),
     ) {
         Image(
             painter = painterResource(R.drawable.mero_wordmark),
             contentDescription = "Mero",
-            modifier = Modifier.size(width = 180.dp, height = 46.dp),
-            contentScale = ContentScale.Fit,
-        )
-        Spacer(Modifier.height(12.dp))
-        Image(
-            painter = painterResource(R.drawable.avatar_default),
-            contentDescription = "Пользователь Mero",
-            modifier = Modifier.size(180.dp),
+            modifier = Modifier.size(width = 240.dp, height = 62.dp),
             contentScale = ContentScale.Fit,
         )
         Column(horizontalAlignment = Alignment.CenterHorizontally) {

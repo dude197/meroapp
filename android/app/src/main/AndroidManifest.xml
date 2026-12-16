@@ -9,7 +9,7 @@
         android:icon="@drawable/ic_launcher"
         android:label="Mero"
         android:supportsRtl="true"
-        android:theme="@style/Theme.Mero"
+        android:theme="@style/Theme.Mero.Starting"
         android:usesCleartextTraffic="true">
         <activity
             android:name=".MainActivity"

@@ -6,4 +6,15 @@
         <item name="android:navigationBarColor">#111111</item>
         <item name="android:windowLightStatusBar">false</item>
     </style>
+
+    <style name="Theme.Mero.Starting" parent="Theme.SplashScreen">
+        <item name="android:windowActionBar">false</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="windowSplashScreenBackground">#111111</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_launcher</item>
+        <item name="windowSplashScreenIconBackgroundColor">#111111</item>
+        <item name="windowSplashScreenAnimationDuration">300</item>
+        <item name="postSplashScreenTheme">@style/Theme.Mero</item>
+    </style>
 </resources>

@@ -39,6 +39,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
@@ -67,29 +68,65 @@ fun EventDetails(event: Event, state: MeroUiState, viewModel: MeroViewModel) {
     val address = event.address ?: event.city
     var addressCopied by rememberSaveable(event.id) { mutableStateOf(false) }
     Column(
-        Modifier.fillMaxWidth().background(MeroColors.Background).verticalScroll(rememberScrollState()),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+            .background(MeroColors.Background).verticalScroll(rememberScrollState()),
     ) {
-        Box(Modifier.fillMaxWidth().height(180.dp).background(eventCategoryColor(event).copy(alpha = 0.25f))) {
+        Box(Modifier.fillMaxWidth().height(220.dp)) {
+            Box(
+                Modifier.fillMaxSize().background(
+                    Brush.verticalGradient(
+                        listOf(eventCategoryColor(event).copy(alpha = 0.35f), MeroColors.Background),
+                    ),
+                ),
+            )
+            Box(
+                Modifier.align(Alignment.Center).size(88.dp)
+                    .background(MeroColors.Background.copy(alpha = 0.45f), CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    painterResource(eventCategoryIcon(event)),
+                    contentDescription = null,
+                    tint = MeroColors.Text,
+                    modifier = Modifier.size(42.dp),
+                )
+            }
             if (!event.photoUrl.isNullOrBlank()) {
                 AsyncImage(
                     model = event.photoUrl,
                     contentDescription = "Обложка события ${event.title}",
                     contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxWidth().height(180.dp),
+                    modifier = Modifier.fillMaxSize(),
                 )
             }
+            Box(
+                Modifier.fillMaxSize().background(
+                    Brush.verticalGradient(
+                        listOf(
+                            MeroColors.Background.copy(alpha = 0.05f),
+                            MeroColors.Background.copy(alpha = 0.2f),
+                            MeroColors.Background.copy(alpha = 0.9f),
+                        ),
+                    ),
+                ),
+            )
+            Box(
+                Modifier.align(Alignment.TopCenter).padding(top = 10.dp).size(38.dp, 4.dp)
+                    .background(MeroColors.Text.copy(alpha = 0.45f), RoundedCornerShape(2.dp)),
+            )
             Text(
                 event.tag,
-                style = MeroType.PanelTitle,
+                style = MeroType.ListTitle,
                 color = MeroColors.Text,
-                modifier = Modifier.align(Alignment.Center)
-                    .background(MeroColors.Background.copy(alpha = 0.75f), RoundedCornerShape(8.dp)).padding(8.dp),
+                modifier = Modifier.align(Alignment.BottomStart).padding(16.dp)
+                    .background(MeroColors.Background.copy(alpha = 0.8f), RoundedCornerShape(12.dp))
+                    .padding(horizontal = 12.dp, vertical = 7.dp),
             )
             if (!external) {
                 IconButton(
                     onClick = { viewModel.toggleFavorite(event) },
-                    modifier = Modifier.align(Alignment.TopEnd).padding(8.dp)
-                        .background(MeroColors.Background.copy(alpha = 0.65f), RoundedCornerShape(12.dp)),
+                    modifier = Modifier.align(Alignment.TopEnd).padding(12.dp)
+                        .background(MeroColors.Background.copy(alpha = 0.7f), RoundedCornerShape(14.dp)),
                 ) {
                     Icon(
                         painterResource(R.drawable.ic_favorite),
@@ -100,50 +137,84 @@ fun EventDetails(event: Event, state: MeroUiState, viewModel: MeroViewModel) {
                 }
             }
         }
-        Column(Modifier.widthIn(max = 720.dp).align(Alignment.CenterHorizontally).padding(16.dp)) {
-            Text(eventDateTime(event), style = MeroType.Time, color = MeroColors.Event)
-            Spacer(Modifier.height(4.dp))
+        Column(Modifier.widthIn(max = 720.dp).align(Alignment.CenterHorizontally).padding(20.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(painterResource(R.drawable.ic_event), null, tint = MeroColors.Event, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(eventDateTime(event), style = MeroType.Time, color = MeroColors.Event)
+            }
+            Spacer(Modifier.height(10.dp))
             Text(event.title, style = MeroType.EventTitle, color = MeroColors.Text)
-            Spacer(Modifier.height(8.dp))
-            Text(
-                "$address · ${distanceText(event, state.userLocation)}",
-                style = MeroType.Meta,
-                color = MeroColors.SecondaryText,
-                modifier = Modifier.heightIn(min = 48.dp).clickable {
-                    clipboard.setText(AnnotatedString(address))
-                    addressCopied = true
-                },
-            )
-            Text(
-                if (addressCopied) "Адрес скопирован" else "Нажмите на адрес, чтобы скопировать",
-                style = MeroType.Caption,
-                color = if (addressCopied) MeroColors.Success else MeroColors.SecondaryText,
-            )
-            Spacer(Modifier.height(8.dp))
-            PriceText(event)
-            Spacer(Modifier.height(16.dp))
-            Text(
-                event.description.orEmpty().ifBlank { "Описание события не указано организатором." },
-                style = MeroType.Body,
-                color = MeroColors.Text,
-            )
+            Spacer(Modifier.height(18.dp))
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(MeroColors.Surface)
+                    .clickable {
+                        clipboard.setText(AnnotatedString(address))
+                        addressCopied = true
+                    }.padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(painterResource(R.drawable.ic_location), null, tint = MeroColors.Event, modifier = Modifier.size(22.dp))
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        address,
+                        style = MeroType.Body,
+                        color = MeroColors.Text,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (state.userLocation != null) {
+                        Text(distanceText(event, state.userLocation), style = MeroType.Meta, color = MeroColors.SecondaryText)
+                    }
+                }
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    if (addressCopied) "Скопировано" else "Копировать",
+                    style = MeroType.Caption,
+                    color = if (addressCopied) MeroColors.Success else MeroColors.Navigation,
+                )
+            }
             Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                EventMetaCard("Стоимость", eventPriceDetails(event), Modifier.weight(1f))
+                if (!external) {
+                    EventMetaCard(
+                        title = "Участники",
+                        value = "${event.currentParticipants}" + if (event.maxParticipants > 0) " / ${event.maxParticipants}" else "",
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+            Spacer(Modifier.height(24.dp))
+            Text("О событии", style = MeroType.PanelTitle, color = MeroColors.Text)
+            Spacer(Modifier.height(8.dp))
             Text(
-                "Участников: ${event.currentParticipants}" + if (event.maxParticipants > 0) " из ${event.maxParticipants}" else "",
-                style = MeroType.Meta,
+                event.description.orEmpty().ifBlank { "Организатор пока не добавил описание." },
+                style = MeroType.Body,
                 color = MeroColors.SecondaryText,
             )
             state.error?.let {
-                Text(it, style = MeroType.Body, color = MeroColors.Danger)
                 Spacer(Modifier.height(12.dp))
+                Text(it, style = MeroType.Body, color = MeroColors.Danger)
             }
             Spacer(Modifier.height(24.dp))
             if (external) {
-                Text(
-                    "Это внешнее событие Timepad. Запись и чат доступны только для событий, сохранённых в Mero.",
-                    style = MeroType.Meta,
-                    color = MeroColors.SecondaryText,
-                )
+                Row(
+                    Modifier.fillMaxWidth().background(MeroColors.Surface, RoundedCornerShape(18.dp)).padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(painterResource(R.drawable.ic_event), null, tint = MeroColors.SecondaryText)
+                    Spacer(Modifier.width(12.dp))
+                    Column {
+                        Text("Событие из Timepad", style = MeroType.ListTitle, color = MeroColors.Text)
+                        Text(
+                            "Запись и чат в Mero для него недоступны.",
+                            style = MeroType.Meta,
+                            color = MeroColors.SecondaryText,
+                        )
+                    }
+                }
             } else {
                 if (statusText != null) {
                     Text(statusText, style = MeroType.PanelTitle, color = MeroColors.SecondaryText)
@@ -156,13 +227,49 @@ fun EventDetails(event: Event, state: MeroUiState, viewModel: MeroViewModel) {
                     )
                 }
                 if (joined) {
-                    Spacer(Modifier.height(8.dp))
-                    MeroTextButton("Чат события", { viewModel.openChat(event) })
+                    Spacer(Modifier.height(10.dp))
+                    MeroSecondaryButton(
+                        text = "Открыть чат события",
+                        onClick = { viewModel.openChat(event) },
+                        modifier = Modifier.fillMaxWidth(),
+                        color = MeroColors.Event,
+                    )
                 }
             }
             Spacer(Modifier.height(24.dp))
         }
     }
+}
+
+@Composable
+private fun EventMetaCard(title: String, value: String, modifier: Modifier = Modifier) {
+    Column(
+        modifier = modifier.background(MeroColors.Surface, RoundedCornerShape(18.dp)).padding(16.dp),
+    ) {
+        Text(title, style = MeroType.Caption, color = MeroColors.SecondaryText)
+        Spacer(Modifier.height(4.dp))
+        Text(value, style = MeroType.ListTitle, color = MeroColors.Text, maxLines = 2)
+    }
+}
+
+private fun eventPriceDetails(event: Event): String = when {
+    event.isFree -> "Бесплатно"
+    event.price != null -> "${event.price.toInt()} ₽"
+    else -> "Не указана"
+}
+
+@DrawableRes
+private fun eventCategoryIcon(event: Event): Int = when {
+    event.tag.contains("концерт", true) || event.tag.contains("музык", true) -> R.drawable.ic_concert
+    event.tag.contains("выстав", true) || event.tag.contains("искус", true) -> R.drawable.ic_art
+    event.tag.contains("экскурс", true) || event.tag.contains("прогул", true) -> R.drawable.ic_nature
+    event.tag.contains("лекц", true) || event.tag.contains("образ", true) -> R.drawable.ic_study
+    event.tag.contains("спорт", true) -> R.drawable.ic_sport
+    event.tag.contains("еда", true) -> R.drawable.ic_food
+    event.tag.contains("кино", true) -> R.drawable.ic_cinema
+    event.tag.contains("игр", true) -> R.drawable.ic_games
+    event.tag.contains("нетворк", true) -> R.drawable.ic_person
+    else -> R.drawable.ic_event
 }
 
 @Composable

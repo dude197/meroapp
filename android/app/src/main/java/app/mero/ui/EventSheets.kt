@@ -25,6 +25,7 @@ abstract class MeroBottomSheetDialogFragment : BottomSheetDialogFragment() {
             resources.displayMetrics.heightPixels
         }
         val portrait = resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT
+        bottomSheet.background = android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT)
         bottomSheet.layoutParams.height = (height * 0.92).toInt()
         bottomSheet.requestLayout()
         BottomSheetBehavior.from(bottomSheet).apply {

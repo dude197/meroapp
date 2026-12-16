@@ -1,5 +1,6 @@
 package app.mero.ui
 
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -354,56 +355,124 @@ fun ProfileScreen(
 ) {
     val user = state.user ?: return
     val interests = (state.joinedEvents + state.favoriteEvents).map { it.tag }.distinct()
-    Column(modifier.fillMaxSize().background(MeroColors.Background).verticalScroll(rememberScrollState())) {
-        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            LetterAvatar(user.firstName, MeroColors.Lecture)
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text("${user.firstName} ${user.lastName}".trim(), style = MeroType.PanelTitle, color = MeroColors.Text)
-                Text("Идёт на ${eventCountLabel(state.joinedEvents.size)}", style = MeroType.Meta, color = MeroColors.SecondaryText)
+    val unreadCount = state.notifications.count { !it.isRead }
+    Column(
+        modifier = modifier.fillMaxSize().background(MeroColors.Background)
+            .verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Column(
+            Modifier.fillMaxWidth().background(MeroColors.Surface, RoundedCornerShape(24.dp)).padding(18.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                LetterAvatar(user.firstName, MeroColors.Lecture, size = 56.dp)
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "${user.firstName} ${user.lastName}".trim(),
+                        style = MeroType.PanelTitle,
+                        color = MeroColors.Text,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    user.city?.takeIf { it.isNotBlank() }?.let {
+                        Text(it, style = MeroType.Meta, color = MeroColors.SecondaryText)
+                    }
+                }
+                IconButton(onClick = onSettings) {
+                    Icon(painterResource(R.drawable.ic_settings), "Настройки", tint = MeroColors.SecondaryText)
+                }
             }
-            IconButton(onClick = onSettings) {
-                Icon(painterResource(R.drawable.ic_settings), "Настройки", tint = MeroColors.SecondaryText)
+            Spacer(Modifier.height(12.dp))
+            Text(formatProfilePhone(user.phone), style = MeroType.Body, color = MeroColors.SecondaryText)
+            Spacer(Modifier.height(18.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                ProfileStat(state.joinedEvents.size, "Мои события", Modifier.weight(1f))
+                ProfileStat(state.favoriteEvents.size, "Избранное", Modifier.weight(1f))
             }
-        }
-        Text(user.phone, style = MeroType.Body, color = MeroColors.SecondaryText, modifier = Modifier.padding(horizontal = 16.dp))
-        user.city?.let {
-            Text(it, style = MeroType.Meta, color = MeroColors.SecondaryText, modifier = Modifier.padding(horizontal = 16.dp))
         }
         if (interests.isNotEmpty()) {
-            Spacer(Modifier.height(16.dp))
-            Text("Интересы", style = MeroType.ListTitle, color = MeroColors.Text, modifier = Modifier.padding(horizontal = 16.dp))
-            Spacer(Modifier.height(8.dp))
-            Row(
-                Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                interests.forEach { interest -> MeroChip(interest, selected = true) }
+            Column {
+                Text("Интересы", style = MeroType.ListTitle, color = MeroColors.Text)
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    interests.forEach { interest -> MeroChip(interest, selected = true) }
+                }
             }
         }
-        Spacer(Modifier.height(24.dp))
-        ProfileRow("Мои события", "Отметки участия и чаты", onMyEvents)
-        MeroDividerLine()
-        ProfileRow("Уведомления", "Непрочитанных: ${state.notifications.count { !it.isRead }}", onNotifications)
-        MeroDividerLine()
-        ProfileRow("Роль в Mero", roleTitle(user.role))
-        MeroDividerLine()
-        Spacer(Modifier.height(24.dp))
+        Text(
+            "Аккаунт",
+            style = MeroType.Caption,
+            color = MeroColors.SecondaryText,
+            modifier = Modifier.padding(start = 4.dp),
+        )
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(MeroColors.Surface)) {
+            ProfileRow(R.drawable.ic_event, "Мои события", "Отметки участия и чаты", onMyEvents)
+            MeroDividerLine()
+            ProfileRow(
+                icon = R.drawable.ic_notification,
+                title = "Уведомления",
+                subtitle = "Напоминания и новости событий",
+                onClick = onNotifications,
+                badgeCount = unreadCount,
+            )
+            if (user.role != "user") {
+                MeroDividerLine()
+                ProfileRow(R.drawable.ic_person, "Доступ", roleTitle(user.role))
+            }
+        }
+        Spacer(Modifier.height(8.dp))
     }
 }
 
 @Composable
-private fun ProfileRow(title: String, subtitle: String, onClick: (() -> Unit)? = null) {
+private fun ProfileStat(value: Int, label: String, modifier: Modifier = Modifier) {
+    Column(
+        modifier = modifier.background(MeroColors.Background.copy(alpha = 0.6f), RoundedCornerShape(16.dp))
+            .padding(horizontal = 8.dp, vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text("$value", style = MeroType.EventTitle, color = MeroColors.Event)
+        Text(label, style = MeroType.Caption, color = MeroColors.SecondaryText, maxLines = 1)
+    }
+}
+
+@Composable
+private fun ProfileRow(
+    @DrawableRes icon: Int,
+    title: String,
+    subtitle: String,
+    onClick: (() -> Unit)? = null,
+    badgeCount: Int = 0,
+) {
     val interaction = if (onClick == null) Modifier else Modifier.clickable(onClick = onClick)
     Row(
-        Modifier.fillMaxWidth().then(interaction).padding(horizontal = 16.dp, vertical = 14.dp),
+        Modifier.fillMaxWidth().then(interaction).padding(horizontal = 14.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        Box(
+            Modifier.size(40.dp).background(MeroColors.Event.copy(alpha = 0.12f), RoundedCornerShape(14.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(painterResource(icon), null, tint = MeroColors.Event, modifier = Modifier.size(21.dp))
+        }
+        Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(title, style = MeroType.ListTitle, color = MeroColors.Text)
             Text(subtitle, style = MeroType.Meta, color = MeroColors.SecondaryText)
         }
-        if (onClick != null) Text("›", style = MeroType.PanelTitle, color = MeroColors.SecondaryText)
+        if (badgeCount > 0) {
+            Box(
+                Modifier.background(MeroColors.Event, RoundedCornerShape(12.dp)).padding(horizontal = 8.dp, vertical = 3.dp),
+            ) {
+                Text("$badgeCount", style = MeroType.Caption, color = MeroColors.OnEvent)
+            }
+        } else if (onClick != null) {
+            Text("›", style = MeroType.PanelTitle, color = MeroColors.SecondaryText)
+        }
     }
 }
 
@@ -511,14 +580,14 @@ private fun roleTitle(role: String): String = when (role) {
     else -> "Пользователь"
 }
 
-private fun eventCountLabel(count: Int): String {
-    val form = when {
-        count % 100 in 11..14 -> "событий"
-        count % 10 == 1 -> "событие"
-        count % 10 in 2..4 -> "события"
-        else -> "событий"
+private fun formatProfilePhone(phone: String): String {
+    val digits = phone.filter { it.isDigit() }
+    val national = if (digits.length == 11 && (digits.startsWith("7") || digits.startsWith("8"))) {
+        digits.drop(1)
+    } else {
+        digits
     }
-    return "$count $form"
+    return if (national.length == 10) "+7 ${formatRegistrationPhone(national)}" else phone
 }
 
 private fun notificationDay(value: String): String {

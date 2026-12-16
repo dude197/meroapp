@@ -49,6 +49,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.mero.R
@@ -320,12 +321,16 @@ fun MeroDividerLine() {
 }
 
 @Composable
-fun LetterAvatar(name: String, color: Color, modifier: Modifier = Modifier) {
+fun LetterAvatar(name: String, color: Color, modifier: Modifier = Modifier, size: Dp = 40.dp) {
     Box(
-        modifier = modifier.size(40.dp).clip(CircleShape).background(color),
+        modifier = modifier.size(size).clip(CircleShape).background(color),
         contentAlignment = Alignment.Center,
     ) {
-        Text(name.firstOrNull()?.uppercase() ?: "?", style = MeroType.PanelTitle, color = MeroColors.OnEvent)
+        Text(
+            name.firstOrNull()?.uppercase() ?: "?",
+            style = if (size >= 56.dp) MeroType.EventTitle else MeroType.PanelTitle,
+            color = MeroColors.OnEvent,
+        )
     }
 }
 

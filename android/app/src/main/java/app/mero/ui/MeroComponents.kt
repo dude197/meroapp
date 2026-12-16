@@ -43,12 +43,14 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.mero.R
 import app.mero.model.Event
 import app.mero.ui.theme.MeroColors
@@ -367,6 +369,23 @@ fun EmptyState(title: String, subtitle: String, modifier: Modifier = Modifier) {
         Spacer(Modifier.height(8.dp))
         Text(subtitle, style = MeroType.Body, color = MeroColors.SecondaryText)
     }
+}
+
+@Composable
+fun MeroWordmark(modifier: Modifier = Modifier) {
+    Text(
+        text = "Mero",
+        modifier = modifier,
+        style = MeroType.EventTitle.copy(
+            fontSize = 64.sp,
+            lineHeight = 68.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = (-1).sp,
+        ),
+        color = MeroColors.Text,
+        maxLines = 1,
+        softWrap = false,
+    )
 }
 
 enum class MeroTab(val title: String, @DrawableRes val icon: Int) {

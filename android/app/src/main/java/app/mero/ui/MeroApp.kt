@@ -146,6 +146,8 @@ private fun MainContent(viewModel: MeroViewModel, state: MeroUiState) {
                 locationEnabled = state.locationEnabled,
                 onSelect = viewModel::selectEvent,
                 onLocationChange = viewModel::updateLocation,
+                onLocationEnabledChange = viewModel::setLocationEnabled,
+                onRetry = viewModel::refreshEvents,
                 modifier = Modifier.padding(bottom = padding.calculateBottomPadding()),
             )
             tab == MeroTab.FAVORITES -> EventListScreen(

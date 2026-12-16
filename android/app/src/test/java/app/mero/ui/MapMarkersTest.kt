@@ -92,6 +92,36 @@ class MapMarkersTest {
         assertEquals("Отменено", eventStatusText(event("cancelled").copy(status = "cancelled")))
     }
 
+    @Test
+    fun nearbyPanelUsesDistanceThenDateWithLocation() {
+        val later = Instant.now().plus(2, ChronoUnit.DAYS)
+        val earlier = later.minus(1, ChronoUnit.DAYS)
+        val events = listOf(
+            event("far-early", startAt = earlier.toString()).copy(lat = 56.0),
+            event("near-late", startAt = later.toString()).copy(lat = 55.751),
+            event("near-early", startAt = earlier.toString()).copy(lat = 55.751),
+        )
+
+        val sorted = sortEventsForPanel(events, UserLocation(55.75, 37.60))
+
+        assertEquals(listOf("near-early", "near-late", "far-early"), sorted.map { it.id })
+    }
+
+    @Test
+    fun nearbyPanelUsesDateWithoutLocation() {
+        val later = Instant.now().plus(2, ChronoUnit.DAYS)
+        val earlier = later.minus(1, ChronoUnit.DAYS)
+        val events = listOf(
+            event("later", startAt = later.toString()),
+            event("invalid", startAt = "unknown"),
+            event("earlier", startAt = earlier.toString()),
+        )
+
+        val sorted = sortEventsForPanel(events, null)
+
+        assertEquals(listOf("earlier", "later", "invalid"), sorted.map { it.id })
+    }
+
     private fun event(
         id: String,
         tag: String = "Концерт",

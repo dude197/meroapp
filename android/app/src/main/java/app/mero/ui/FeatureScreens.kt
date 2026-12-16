@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
@@ -36,6 +37,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
@@ -62,6 +64,7 @@ fun EventDetails(event: Event, state: MeroUiState, viewModel: MeroViewModel) {
     val statusText = eventStatusText(event)
     val clipboard = LocalClipboardManager.current
     val address = event.address ?: event.city
+    var addressCopied by rememberSaveable(event.id) { mutableStateOf(false) }
     Column(
         Modifier.fillMaxWidth().background(MeroColors.Background).verticalScroll(rememberScrollState()),
     ) {
@@ -84,10 +87,11 @@ fun EventDetails(event: Event, state: MeroUiState, viewModel: MeroViewModel) {
             if (!external) {
                 IconButton(
                     onClick = { viewModel.toggleFavorite(event) },
-                    modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
+                    modifier = Modifier.align(Alignment.TopEnd).padding(8.dp)
+                        .background(MeroColors.Background.copy(alpha = 0.65f), RoundedCornerShape(12.dp)),
                 ) {
                     Icon(
-                        painterResource(R.drawable.ic_networking),
+                        painterResource(R.drawable.ic_favorite),
                         contentDescription = if (favorite) "Удалить из избранного" else "В избранное",
                         tint = if (favorite) MeroColors.Event else MeroColors.Text,
                         modifier = Modifier.size(24.dp),
@@ -104,9 +108,16 @@ fun EventDetails(event: Event, state: MeroUiState, viewModel: MeroViewModel) {
                 "$address · ${distanceText(event, state.userLocation)}",
                 style = MeroType.Meta,
                 color = MeroColors.SecondaryText,
-                modifier = Modifier.heightIn(min = 48.dp).clickable { clipboard.setText(AnnotatedString(address)) },
+                modifier = Modifier.heightIn(min = 48.dp).clickable {
+                    clipboard.setText(AnnotatedString(address))
+                    addressCopied = true
+                },
             )
-            Text("Нажмите на адрес, чтобы скопировать", style = MeroType.Caption, color = MeroColors.SecondaryText)
+            Text(
+                if (addressCopied) "Адрес скопирован" else "Нажмите на адрес, чтобы скопировать",
+                style = MeroType.Caption,
+                color = if (addressCopied) MeroColors.Success else MeroColors.SecondaryText,
+            )
             Spacer(Modifier.height(8.dp))
             PriceText(event)
             Spacer(Modifier.height(16.dp))
@@ -278,7 +289,7 @@ fun EventChatScreen(
                         Column(
                             Modifier.widthIn(max = 560.dp).background(
                                 if (outgoing) MeroColors.Event else MeroColors.Surface,
-                                RoundedCornerShape(8.dp),
+                                RoundedCornerShape(16.dp),
                             ).padding(horizontal = 12.dp, vertical = 8.dp),
                         ) {
                             Text(
@@ -297,7 +308,14 @@ fun EventChatScreen(
             }
         }
         Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            MeroTextField(draft, { draft = it }, "Сообщение", Modifier.weight(1f), maxLines = 4)
+            MeroTextField(
+                value = draft,
+                onValueChange = { draft = it },
+                placeholder = "Сообщение",
+                modifier = Modifier.weight(1f),
+                maxLines = 4,
+                enabled = !state.sendingMessage,
+            )
             Spacer(Modifier.width(8.dp))
             IconButton(
                 onClick = {
@@ -305,13 +323,22 @@ fun EventChatScreen(
                         if (success) draft = ""
                     }
                 },
-                enabled = draft.isNotBlank() && !state.chatLoading,
+                enabled = draft.isNotBlank() && !state.chatLoading && !state.sendingMessage,
+                modifier = Modifier.size(48.dp).background(MeroColors.Surface, RoundedCornerShape(16.dp)),
             ) {
-                Icon(
-                    painterResource(R.drawable.ic_chat),
-                    "Отправить",
-                    tint = if (draft.isNotBlank()) MeroColors.Event else MeroColors.SecondaryText,
-                )
+                if (state.sendingMessage) {
+                    CircularProgressIndicator(
+                        color = MeroColors.Event,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(22.dp),
+                    )
+                } else {
+                    Icon(
+                        painterResource(R.drawable.ic_send),
+                        "Отправить",
+                        tint = if (draft.isNotBlank() && !state.chatLoading) MeroColors.Event else MeroColors.SecondaryText,
+                    )
+                }
             }
         }
     }
@@ -368,9 +395,15 @@ fun ProfileScreen(
 @Composable
 private fun ProfileRow(title: String, subtitle: String, onClick: (() -> Unit)? = null) {
     val interaction = if (onClick == null) Modifier else Modifier.clickable(onClick = onClick)
-    Column(Modifier.fillMaxWidth().then(interaction).padding(horizontal = 16.dp, vertical = 14.dp)) {
-        Text(title, style = MeroType.ListTitle, color = MeroColors.Text)
-        Text(subtitle, style = MeroType.Meta, color = MeroColors.SecondaryText)
+    Row(
+        Modifier.fillMaxWidth().then(interaction).padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MeroType.ListTitle, color = MeroColors.Text)
+            Text(subtitle, style = MeroType.Meta, color = MeroColors.SecondaryText)
+        }
+        if (onClick != null) Text("›", style = MeroType.PanelTitle, color = MeroColors.SecondaryText)
     }
 }
 
@@ -384,10 +417,6 @@ fun SettingsScreen(
 ) {
     Column(modifier.fillMaxSize().background(MeroColors.Background).verticalScroll(rememberScrollState())) {
         ScreenHeader("Настройки", onBack)
-        SettingSwitchRow("Push-уведомления", "Появятся после подключения FCM", false, {}, enabled = false)
-        MeroDividerLine()
-        SettingSwitchRow("Сообщения в чатах", "Push появятся после подключения FCM", false, {}, enabled = false)
-        MeroDividerLine()
         SettingSwitchRow("Геолокация", "Показывать события рядом", locationEnabled, onLocationEnabledChange)
         MeroDividerLine()
         Spacer(Modifier.height(24.dp))
@@ -422,10 +451,21 @@ fun NotificationsScreen(
                     }
                     items(dayNotifications, key = { it.id }) { notification ->
                         Column(
-                            Modifier.fillMaxWidth().clickable { onRead(notification) }
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(
+                                    if (notification.isRead) MeroColors.Background else MeroColors.Surface,
+                                    RoundedCornerShape(16.dp),
+                                )
+                                .clickable { onRead(notification) }
+                                .padding(horizontal = 8.dp, vertical = 12.dp),
                         ) {
-                            Row(verticalAlignment = Alignment.Top) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) {
+                                    if (!notification.isRead) {
+                                        Box(Modifier.size(8.dp).background(MeroColors.Event, CircleShape))
+                                    }
+                                }
                                 Text(
                                     notification.title,
                                     style = MeroType.ListTitle,
@@ -439,7 +479,12 @@ fun NotificationsScreen(
                                     color = if (notification.isRead) MeroColors.SecondaryText else MeroColors.Event,
                                 )
                             }
-                            Text(notification.body, style = MeroType.Body, color = MeroColors.SecondaryText)
+                            Text(
+                                notification.body,
+                                style = MeroType.Body,
+                                color = MeroColors.SecondaryText,
+                                modifier = Modifier.padding(start = 20.dp),
+                            )
                         }
                         MeroDividerLine()
                     }

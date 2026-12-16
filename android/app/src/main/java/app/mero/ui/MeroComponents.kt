@@ -65,7 +65,7 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 fun eventTime(event: Event): String = runCatching {
-    Instant.parse(event.startAt).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("HH:mm"))
+    Instant.parse(event.startAt).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("dd.MM HH:mm"))
 }.getOrElse { "—" }
 
 fun eventDateTime(event: Event): String = runCatching {
@@ -102,7 +102,7 @@ fun MeroPrimaryButton(
         onClick = onClick,
         modifier = modifier.heightIn(min = 48.dp),
         enabled = enabled,
-        shape = RoundedCornerShape(8.dp),
+        shape = RoundedCornerShape(16.dp),
         colors = ButtonDefaults.buttonColors(containerColor = MeroColors.Event, contentColor = MeroColors.OnEvent),
     ) {
         Text(text, style = MeroType.Button)
@@ -119,8 +119,8 @@ fun MeroSecondaryButton(
     Box(
         modifier = modifier
             .heightIn(min = 48.dp)
-            .border(1.dp, color.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
-            .clip(RoundedCornerShape(8.dp))
+            .border(1.dp, color.copy(alpha = 0.5f), RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(16.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp),
         contentAlignment = Alignment.Center,
@@ -167,14 +167,16 @@ fun MeroTextField(
     keyboardType: KeyboardType = KeyboardType.Text,
     password: Boolean = false,
     maxLines: Int = 1,
+    enabled: Boolean = true,
 ) {
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
+        enabled = enabled,
         modifier = modifier.heightIn(min = 56.dp).semantics { contentDescription = placeholder },
         placeholder = { Text(placeholder, style = MeroType.Body, color = MeroColors.SecondaryText) },
         textStyle = MeroType.Body.copy(color = MeroColors.Text),
-        shape = RoundedCornerShape(8.dp),
+        shape = RoundedCornerShape(16.dp),
         singleLine = maxLines == 1,
         maxLines = maxLines,
         keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
@@ -232,7 +234,7 @@ fun EventRow(
                     eventTime(event),
                     style = MeroType.Time,
                     color = if (ended) MeroColors.SecondaryText else MeroColors.Event,
-                    modifier = Modifier.width(52.dp),
+                    modifier = Modifier.width(72.dp),
                     maxLines = 1,
                 )
                 Column(Modifier.weight(1f)) {
@@ -365,21 +367,21 @@ fun EmptyState(title: String, subtitle: String, modifier: Modifier = Modifier) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Text(title, style = MeroType.PanelTitle, color = MeroColors.Text)
+        Text(title, style = MeroType.PanelTitle, color = MeroColors.Text, textAlign = TextAlign.Center)
         Spacer(Modifier.height(8.dp))
-        Text(subtitle, style = MeroType.Body, color = MeroColors.SecondaryText)
+        Text(subtitle, style = MeroType.Body, color = MeroColors.SecondaryText, textAlign = TextAlign.Center)
     }
 }
 
 @Composable
-fun MeroWordmark(modifier: Modifier = Modifier) {
+fun MeroWordmark(modifier: Modifier = Modifier, maxSize: androidx.compose.ui.unit.TextUnit = 64.sp) {
     BoxWithConstraints(
         modifier = modifier.fillMaxWidth(),
         contentAlignment = Alignment.Center,
     ) {
         val density = LocalDensity.current
         val widthLimitedFontSize = with(density) { maxWidth.toSp() / 2.7f }
-        val fontSize = if (widthLimitedFontSize.value < 64f) widthLimitedFontSize else 64.sp
+        val fontSize = if (widthLimitedFontSize < maxSize) widthLimitedFontSize else maxSize
         Text(
             text = "Mero",
             style = MeroType.EventTitle.copy(
@@ -397,7 +399,7 @@ fun MeroWordmark(modifier: Modifier = Modifier) {
 
 enum class MeroTab(val title: String, @DrawableRes val icon: Int) {
     MAP("Карта", R.drawable.ic_map),
-    FAVORITES("Избранное", R.drawable.ic_networking),
+    FAVORITES("Избранное", R.drawable.ic_favorite),
     CHATS("Чаты", R.drawable.ic_chat),
     PROFILE("Профиль", R.drawable.ic_person),
 }

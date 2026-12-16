@@ -115,6 +115,8 @@ fun MapScreen(
     locationEnabled: Boolean,
     onSelect: (Event) -> Unit,
     onLocationChange: (Double, Double) -> Unit,
+    onLocationEnabledChange: (Boolean) -> Unit,
+    onRetry: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -152,6 +154,10 @@ fun MapScreen(
             (!distanceEnabled || (location != null &&
                 distanceMeters(location.lat, location.lng, event.lat, event.lng) <= distanceKm * 1000))
     }
+    val orderedEvents = sortEventsForPanel(filtered, location)
+    val locationPermissions = remember {
+        arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+    }
 
     LaunchedEffect(location == null) {
         if (location == null) distanceEnabled = false
@@ -179,11 +185,10 @@ fun MapScreen(
             locationAvailable = false
             return@LaunchedEffect
         }
-        val permissions = arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
-        if (permissions.any { ContextCompat.checkSelfPermission(context, it) == android.content.pm.PackageManager.PERMISSION_GRANTED }) {
+        if (locationPermissions.any { ContextCompat.checkSelfPermission(context, it) == android.content.pm.PackageManager.PERMISSION_GRANTED }) {
             locationController.start()
         } else {
-            permissionLauncher.launch(permissions)
+            permissionLauncher.launch(locationPermissions)
         }
     }
     DisposableEffect(Unit) { onDispose { locationController.stop() } }
@@ -360,7 +365,21 @@ fun MapScreen(
         IconButton(
             onClick = {
                 followLocation = true
-                mapView?.controller?.animateTo(displayedLocation)
+                if (!locationEnabled) {
+                    onLocationEnabledChange(true)
+                } else if (locationPermissions.any {
+                        ContextCompat.checkSelfPermission(context, it) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                    }
+                ) {
+                    if (locationAvailable == true) {
+                        mapView?.controller?.animateTo(displayedLocation)
+                    } else {
+                        locationAvailable = null
+                        locationController.retry()
+                    }
+                } else {
+                    permissionLauncher.launch(locationPermissions)
+                }
             },
             modifier = Modifier.align(Alignment.BottomEnd)
                 .padding(end = 16.dp, bottom = with(density) { bottomPanelHeight.toDp() } + 16.dp)
@@ -378,12 +397,15 @@ fun MapScreen(
             Column(
                 Modifier.align(Alignment.Center).padding(16.dp).widthIn(max = 480.dp)
                     .verticalScroll(rememberScrollState())
-                    .background(MeroColors.Surface, RoundedCornerShape(8.dp)).padding(20.dp),
+                    .background(MeroColors.Surface, RoundedCornerShape(16.dp)).padding(20.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Text("Нет сети. Доступны только сохранённые тайлы.", style = MeroType.Body, color = MeroColors.Text)
                 Spacer(Modifier.height(12.dp))
-                MeroPrimaryButton("Повторить", { mapView?.onResume() })
+                MeroPrimaryButton("Повторить", {
+                    mapView?.onResume()
+                    onRetry()
+                })
             }
         }
 
@@ -394,7 +416,7 @@ fun MapScreen(
                 .clip(RoundedCornerShape(18.dp))
                 .clickable {
                     if (compactHeight) {
-                        EventListBottomSheetDialogFragment.show(activity, filtered.map { it.id })
+                        EventListBottomSheetDialogFragment.show(activity, orderedEvents.map { it.id })
                     } else {
                         nearbyExpanded = !nearbyExpanded
                     }
@@ -431,7 +453,7 @@ fun MapScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        "Рядом с вами · ${filtered.size}",
+                        if (location != null) "Рядом с вами · ${orderedEvents.size}" else "События · ${orderedEvents.size}",
                         style = MeroType.PanelTitle,
                         color = MeroColors.Text,
                         modifier = Modifier.weight(1f),
@@ -451,14 +473,14 @@ fun MapScreen(
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                 )
             } else if (!compactHeight && nearbyExpanded) {
-                filtered.take(2).forEachIndexed { index, event ->
+                orderedEvents.take(2).forEachIndexed { index, event ->
                     EventRow(event, { onSelect(event) }, location = location)
-                    if (index == 0 && filtered.size > 1) MeroDividerLine()
+                    if (index == 0 && orderedEvents.size > 1) MeroDividerLine()
                 }
-                if (filtered.size > 2) {
+                if (orderedEvents.size > 2) {
                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        MeroTextButton("Все события: ${filtered.size}", {
-                            EventListBottomSheetDialogFragment.show(activity, filtered.map { it.id })
+                        MeroTextButton("Все события: ${orderedEvents.size}", {
+                            EventListBottomSheetDialogFragment.show(activity, orderedEvents.map { it.id })
                         })
                     }
                 }
@@ -554,6 +576,15 @@ internal fun matchesDateFilter(event: Event, filter: String, today: LocalDate = 
         else -> true
     }
 }
+
+internal fun sortEventsForPanel(events: List<Event>, location: UserLocation?): List<Event> =
+    events.sortedWith(
+        compareBy<Event> { event ->
+            location?.let { distanceMeters(it.lat, it.lng, event.lat, event.lng) } ?: 0.0
+        }.thenBy { event ->
+            runCatching { Instant.parse(event.startAt) }.getOrElse { Instant.MAX }
+        },
+    )
 
 private object CartoDarkTileSource : OnlineTileSourceBase(
     "CartoDB Dark",
@@ -705,6 +736,11 @@ private class MapLocationController(
         ) return
         lastPoint = point
         onLocation(point)
+    }
+
+    fun retry() {
+        stop()
+        start()
     }
 
     fun stop() {

@@ -33,6 +33,7 @@ data class MeroUiState(
     val locationEnabled: Boolean = true,
     val loading: Boolean = false,
     val chatLoading: Boolean = false,
+    val sendingMessage: Boolean = false,
     val error: String? = null,
 )
 
@@ -234,6 +235,7 @@ class MeroViewModel(application: Application) : AndroidViewModel(application) {
             activeChatEventId = event.id,
             messages = emptyList(),
             chatLoading = true,
+            sendingMessage = false,
             error = null,
         )
         viewModelScope.launch {
@@ -258,17 +260,22 @@ class MeroViewModel(application: Application) : AndroidViewModel(application) {
         val session = sessionVersion
         val request = chatVersion
         val trimmed = text.trim()
-        if (trimmed.isEmpty() || _state.value.chatLoading) return
+        if (trimmed.isEmpty() || _state.value.chatLoading || _state.value.sendingMessage) return
+        _state.value = _state.value.copy(sendingMessage = true)
         viewModelScope.launch {
             runCatching { api.sendEventMessage(eventId, trimmed, token) }
                 .onSuccess {
                     if (isCurrentChat(token, session, request, eventId)) {
-                        _state.value = _state.value.copy(messages = _state.value.messages + it)
+                        _state.value = _state.value.copy(
+                            messages = _state.value.messages + it,
+                            sendingMessage = false,
+                        )
                         onResult(true)
                     }
                 }
                 .onFailure {
                     if (isCurrentChat(token, session, request, eventId)) {
+                        _state.value = _state.value.copy(sendingMessage = false)
                         handleFailure(it, token, session)
                         onResult(false)
                     }
@@ -278,7 +285,12 @@ class MeroViewModel(application: Application) : AndroidViewModel(application) {
 
     fun closeChat() {
         chatVersion++
-        _state.value = _state.value.copy(activeChatEventId = null, messages = emptyList(), chatLoading = false)
+        _state.value = _state.value.copy(
+            activeChatEventId = null,
+            messages = emptyList(),
+            chatLoading = false,
+            sendingMessage = false,
+        )
     }
 
     fun markNotificationRead(notification: AppNotification) {

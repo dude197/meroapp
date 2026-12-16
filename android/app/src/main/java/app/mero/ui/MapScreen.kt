@@ -58,6 +58,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
@@ -443,7 +444,7 @@ fun MapScreen(
                         color = MeroColors.Text,
                         modifier = Modifier.weight(1f),
                     )
-                    Text("Открыть список", style = MeroType.Button, color = MeroColors.Navigation)
+                    ExpandEventsIcon(expanded = false)
                 }
             } else {
                 Box(Modifier.padding(top = 8.dp).size(34.dp, 3.dp).align(Alignment.CenterHorizontally)
@@ -458,11 +459,7 @@ fun MapScreen(
                         color = MeroColors.Text,
                         modifier = Modifier.weight(1f),
                     )
-                    Text(
-                        if (nearbyExpanded) "Скрыть" else "Показать",
-                        style = MeroType.Button,
-                        color = MeroColors.Navigation,
-                    )
+                    ExpandEventsIcon(expanded = nearbyExpanded)
                 }
             }
             if (!compactHeight && nearbyExpanded && filtered.isEmpty()) {
@@ -554,6 +551,21 @@ fun MapScreen(
                 Spacer(Modifier.height(24.dp))
             }
         }
+    }
+}
+
+@Composable
+private fun ExpandEventsIcon(expanded: Boolean) {
+    Box(
+        Modifier.size(36.dp).background(MeroColors.Event.copy(alpha = 0.12f), RoundedCornerShape(12.dp)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            painterResource(R.drawable.ic_chevron_up),
+            contentDescription = if (expanded) "Скрыть список" else "Показать список",
+            tint = MeroColors.Event,
+            modifier = Modifier.size(22.dp).rotate(if (expanded) 180f else 0f),
+        )
     }
 }
 

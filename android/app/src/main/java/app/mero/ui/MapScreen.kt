@@ -159,6 +159,11 @@ fun MapScreen(
                 distanceMeters(location.lat, location.lng, event.lat, event.lng) <= distanceKm * 1000))
     }
     val orderedEvents = sortEventsForPanel(filtered, location)
+    val activeFilterCount = (if (query.isNotBlank()) 1 else 0) +
+        (if (selectedCategories.isNotEmpty()) 1 else 0) +
+        (if (selectedDate != "Все") 1 else 0) +
+        (if (distanceEnabled) 1 else 0) +
+        (if (freeOnly) 1 else 0)
     val locationPermissions = remember {
         arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
     }
@@ -385,12 +390,23 @@ fun MapScreen(
                 .statusBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.End,
         ) {
-            IconButton(
-                onClick = { showFilters = true },
-                modifier = Modifier.background(MeroColors.Surface.copy(alpha = 0.82f), RoundedCornerShape(12.dp))
-                    .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(12.dp)),
-            ) {
-                Icon(painterResource(R.drawable.ic_filter), "Фильтры и поиск", tint = MeroColors.Event, modifier = Modifier.size(24.dp))
+            Box {
+                IconButton(
+                    onClick = { showFilters = true },
+                    modifier = Modifier.background(MeroColors.Surface.copy(alpha = 0.82f), RoundedCornerShape(12.dp))
+                        .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(12.dp)),
+                ) {
+                    Icon(painterResource(R.drawable.ic_filter), "Фильтры и поиск", tint = MeroColors.Event, modifier = Modifier.size(24.dp))
+                }
+                if (activeFilterCount > 0) {
+                    Box(
+                        Modifier.align(Alignment.TopEnd).size(18.dp)
+                            .background(MeroColors.Event, RoundedCornerShape(9.dp)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text("$activeFilterCount", style = MeroType.Caption, color = MeroColors.OnEvent)
+                    }
+                }
             }
         }
 
@@ -517,14 +533,33 @@ fun MapScreen(
     }
 
     if (showFilters) {
-        ModalBottomSheet(onDismissRequest = { showFilters = false }, containerColor = MeroColors.Surface) {
+        ModalBottomSheet(onDismissRequest = { showFilters = false }, containerColor = MeroColors.Background) {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
-                Text("Фильтры", style = MeroType.PanelTitle, color = MeroColors.Text)
-                Spacer(Modifier.height(16.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "Фильтры",
+                        style = MeroType.ScreenTitle,
+                        color = MeroColors.Text,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (activeFilterCount > 0) {
+                        MeroTextButton("Сбросить", {
+                            selectedCategoriesCsv = ""
+                            selectedDate = "Все"
+                            distanceEnabled = false
+                            distanceKm = 5f
+                            freeOnly = false
+                            query = ""
+                        }, MeroColors.SecondaryText)
+                    }
+                    IconButton(onClick = { showFilters = false }) {
+                        Icon(painterResource(R.drawable.ic_close), "Закрыть фильтры", tint = MeroColors.SecondaryText)
+                    }
+                }
                 MeroTextField(query, { query = it }, "Поиск событий", Modifier.fillMaxWidth(), R.drawable.ic_search)
-                Spacer(Modifier.height(16.dp))
-                Text("Категории", style = MeroType.ListTitle, color = MeroColors.Text)
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(22.dp))
+                Text("Категории", style = MeroType.PanelTitle, color = MeroColors.Text)
+                Spacer(Modifier.height(10.dp))
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     MeroChip("Все", selectedCategories.isEmpty(), { selectedCategoriesCsv = "" })
                     categories.forEach { category ->
@@ -535,51 +570,56 @@ fun MapScreen(
                         })
                     }
                 }
-                Spacer(Modifier.height(16.dp))
-                Text("Дата", style = MeroType.ListTitle, color = MeroColors.Text)
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(22.dp))
+                Text("Дата", style = MeroType.PanelTitle, color = MeroColors.Text)
+                Spacer(Modifier.height(10.dp))
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("Все", "Сегодня", "Завтра", "Выходные").forEach { date ->
-                        MeroChip(date, selectedDate == date, { selectedDate = date }, selectedColor = MeroColors.Navigation)
+                        MeroChip(date, selectedDate == date, { selectedDate = date })
                     }
                 }
-                Spacer(Modifier.height(16.dp))
-                SettingSwitchRow(
-                    title = "Ограничить по расстоянию",
-                    subtitle = if (location == null) "Нужна геолокация" else "Радиус: до ${distanceKm.toInt()} км",
-                    checked = distanceEnabled,
-                    onCheckedChange = { distanceEnabled = it },
-                    enabled = location != null,
-                )
-                if (distanceEnabled && location != null) {
-                    Slider(
-                        value = distanceKm,
-                        onValueChange = { distanceKm = it },
-                        valueRange = 1f..20f,
-                        colors = SliderDefaults.colors(
-                            thumbColor = MeroColors.Event,
-                            activeTrackColor = MeroColors.Event,
-                            inactiveTrackColor = MeroColors.Divider,
-                        ),
+                Spacer(Modifier.height(22.dp))
+                Text("Дополнительно", style = MeroType.PanelTitle, color = MeroColors.Text)
+                Spacer(Modifier.height(10.dp))
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(MeroColors.Surface)) {
+                    SettingSwitchRow(
+                        title = "Радиус поиска",
+                        subtitle = if (location == null) "Нужна геолокация" else "Не дальше ${distanceKm.toInt()} км от вас",
+                        checked = distanceEnabled,
+                        onCheckedChange = { distanceEnabled = it },
+                        enabled = location != null,
                     )
-                }
-                Spacer(Modifier.height(16.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Только бесплатные", style = MeroType.ListTitle, color = MeroColors.Text, modifier = Modifier.weight(1f))
-                    MeroChip("0 ₽", freeOnly, { freeOnly = !freeOnly }, selectedColor = MeroColors.Navigation)
+                    if (distanceEnabled && location != null) {
+                        Column(Modifier.padding(horizontal = 16.dp)) {
+                            Slider(
+                                value = distanceKm,
+                                onValueChange = { distanceKm = it },
+                                valueRange = 1f..20f,
+                                colors = SliderDefaults.colors(
+                                    thumbColor = MeroColors.Event,
+                                    activeTrackColor = MeroColors.Event,
+                                    inactiveTrackColor = MeroColors.Divider,
+                                ),
+                            )
+                            Row(Modifier.fillMaxWidth()) {
+                                Text("1 км", style = MeroType.Caption, color = MeroColors.SecondaryText)
+                                Spacer(Modifier.weight(1f))
+                                Text("20 км", style = MeroType.Caption, color = MeroColors.SecondaryText)
+                            }
+                            Spacer(Modifier.height(8.dp))
+                        }
+                    }
+                    MeroDividerLine()
+                    SettingSwitchRow(
+                        title = "Только бесплатные",
+                        subtitle = "Стоимость участия 0 ₽",
+                        checked = freeOnly,
+                        onCheckedChange = { freeOnly = it },
+                    )
                 }
                 Spacer(Modifier.height(24.dp))
                 MeroPrimaryButton("Показать события: ${filtered.size}", { showFilters = false }, Modifier.fillMaxWidth())
-                Spacer(Modifier.height(4.dp))
-                MeroTextButton("Сбросить", {
-                    selectedCategoriesCsv = ""
-                    selectedDate = "Все"
-                    distanceEnabled = false
-                    distanceKm = 5f
-                    freeOnly = false
-                    query = ""
-                }, MeroColors.SecondaryText)
-                Spacer(Modifier.height(24.dp))
+                Spacer(Modifier.height(16.dp))
             }
         }
     }

@@ -48,13 +48,14 @@ object EventClusterer {
         else -> 0.18
     }
 
-    fun build(all: List<Event>, zoom: Double): List<DisplayItem> {
+    fun build(all: List<Event>, zoom: Double, selectedEventId: String? = null): List<DisplayItem> {
+        val selected = all.firstOrNull { it.id == selectedEventId }
         val sorted = all.sortedWith(
             compareByDescending<Event> { it.isHot && it.status == "active" }
                 .thenByDescending { it.isLive }
                 .thenBy { it.startInstant() ?: Instant.MAX },
         )
-        val exactGroups = sorted.groupBy { it.lat to it.lng }.values
+        val exactGroups = sorted.filter { it.id != selectedEventId }.groupBy { it.lat to it.lng }.values
         val short = exactGroups.filter { group -> group.none { it.isLongRunning } }
         val long = exactGroups.filter { group -> group.any { it.isLongRunning } }
         val selectedGroups = (short.take(MAX_MARKERS - MAX_LONG_RUNNING) + long.take(MAX_LONG_RUNNING)).toMutableList()
@@ -88,6 +89,7 @@ object EventClusterer {
                 else -> result += DisplayItem.Cluster(events, centerLat, centerLng)
             }
         }
+        if (selected != null) result += DisplayItem.Single(selected)
         return result
     }
 }

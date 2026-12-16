@@ -72,12 +72,14 @@ import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import app.mero.BuildConfig
 import app.mero.R
 import app.mero.model.Event
 import app.mero.ui.theme.MeroColors
 import app.mero.ui.map.CalloutController
 import app.mero.ui.map.EventClusterer
 import app.mero.ui.map.EventsOverlay
+import app.mero.ui.map.TilePrefetcher
 import app.mero.ui.map.distanceMeters
 import app.mero.ui.theme.MeroType
 import com.google.android.gms.location.LocationCallback
@@ -92,6 +94,7 @@ import org.osmdroid.events.ScrollEvent
 import org.osmdroid.events.ZoomEvent
 import org.osmdroid.tileprovider.tilesource.OnlineTileSourceBase
 import org.osmdroid.tileprovider.tilesource.TileSourceFactory
+import org.osmdroid.tileprovider.tilesource.TileSourcePolicy
 import org.osmdroid.util.GeoPoint
 import org.osmdroid.util.MapTileIndex
 import org.osmdroid.views.MapView
@@ -199,6 +202,7 @@ fun MapScreen(
                 Lifecycle.Event.ON_RESUME -> {
                     mapView?.onResume()
                     (mapView?.tag as? MapRuntime)?.overlay?.setPaused(false)
+                    (mapView?.tag as? MapRuntime)?.prefetcher?.schedule()
                     if (locationEnabled) locationController.start()
                 }
                 Lifecycle.Event.ON_PAUSE -> {
@@ -209,6 +213,7 @@ fun MapScreen(
                             cameraLng = runtime.cameraLng
                             cameraZoom = map.zoomLevelDouble
                             runtime.overlay.setPaused(true)
+                            runtime.prefetcher.cancel()
                         }
                         map.onPause()
                     }
@@ -250,15 +255,29 @@ fun MapScreen(
         AndroidView(
             modifier = Modifier.fillMaxSize(),
             factory = { viewContext ->
-                val cacheRoot = File(viewContext.noBackupFilesDir, "osmdroid").apply { mkdirs() }
+                val cacheRoot = File(viewContext.cacheDir, "osmdroid").apply { mkdirs() }
                 Configuration.getInstance().apply {
-                    userAgentValue = "Mero/1.0"
+                    userAgentValue = "${BuildConfig.APPLICATION_ID}/1.0"
                     osmdroidBasePath = cacheRoot
                     osmdroidTileCache = File(cacheRoot, "tiles").apply { mkdirs() }
+                    tileFileSystemCacheMaxBytes = 100L * 1024 * 1024
+                    tileFileSystemCacheTrimBytes = 80L * 1024 * 1024
+                    expirationOverrideDuration = 6 * 60 * 60 * 1000L
+                    cacheMapTileCount = 96
+                    cacheMapTileOvershoot = 48
+                    tileDownloadThreads = 4
+                    tileDownloadMaxQueueSize = 48
+                    tileFileSystemThreads = 2
                 }
+                org.osmdroid.tileprovider.MapTileProviderBase.setApproximationBackgroundColor(
+                    android.graphics.Color.rgb(17, 17, 17),
+                )
                 val frame = FrameLayout(viewContext)
+                val cartoTileSource = CartoDarkTileSource(viewContext.resources.displayMetrics.density >= 2f)
                 val map = MapView(viewContext).apply {
-                    setTileSource(CartoDarkTileSource)
+                    setTileSource(cartoTileSource)
+                    setTilesScaledToDpi(true)
+                    maxZoomLevel = 19.0
                     setBackgroundColor(android.graphics.Color.rgb(17, 17, 17))
                     overlayManager.tilesOverlay.setLoadingBackgroundColor(android.graphics.Color.rgb(17, 17, 17))
                     overlayManager.tilesOverlay.setLoadingLineColor(android.graphics.Color.rgb(17, 17, 17))
@@ -271,7 +290,7 @@ fun MapScreen(
                 val callout = CalloutController(map, calloutView, viewContext.resources.displayMetrics.density)
                 val initialLat = cameraLat
                 val initialLng = cameraLng
-                val runtime = MapRuntime(map, overlay, callout).apply {
+                val runtime = MapRuntime(map, overlay, callout, cartoTileSource).apply {
                     tileSourceName = "carto"
                     cameraLat = initialLat
                     cameraLng = initialLng
@@ -287,6 +306,7 @@ fun MapScreen(
                 )
                 overlay.onEventTap = { event ->
                     overlay.select(event.id)
+                    runtime.setSelectedEvent(event.id)
                     callout.show(event)
                 }
                 overlay.onEventOpen = onSelect
@@ -297,7 +317,10 @@ fun MapScreen(
                     map.controller.setZoom((map.zoomLevelDouble + 2.5).coerceAtMost(16.0))
                     map.controller.animateTo(center)
                 }
-                overlay.onEmptyTap = { callout.hide() }
+                overlay.onEmptyTap = {
+                    runtime.setSelectedEvent(null)
+                    callout.hide()
+                }
                 callout.onOpen = onSelect
                 overlay.attach(map)
                 map.setOnTouchListener { _, motionEvent ->
@@ -310,7 +333,12 @@ fun MapScreen(
                     }
                     false
                 }
-                installMapListeners(map) { cameraZoom = it }
+                installMapListeners(
+                    map = map,
+                    saveZoom = { cameraZoom = it },
+                    onViewportChanged = { runtime.prefetcher.schedule() },
+                )
+                map.post { runtime.prefetcher.schedule() }
                 frame
             },
             update = { frame ->
@@ -319,8 +347,10 @@ fun MapScreen(
                 val runtime = map.tag as MapRuntime
                 val sourceName = if (useOsmFallback) "osm" else "carto"
                 if (runtime.tileSourceName != sourceName) {
-                    map.setTileSource(if (useOsmFallback) TileSourceFactory.MAPNIK else CartoDarkTileSource)
+                    map.setTileSource(if (useOsmFallback) TileSourceFactory.MAPNIK else runtime.cartoTileSource)
+                    map.setTilesScaledToDpi(!useOsmFallback)
                     runtime.tileSourceName = sourceName
+                    runtime.prefetcher.schedule()
                 }
                 map.overlayManager.tilesOverlay.setColorFilter(if (useOsmFallback) DarkOsmColorFilter else null)
                 val loadingColor = if (useOsmFallback) 230 else 17
@@ -334,7 +364,7 @@ fun MapScreen(
                 runtime.overlay.setUserLocation(displayedLocation, locationAvailable != true)
                 if (runtime.callout.selectedEventId() !in filtered.map { it.id }) {
                     runtime.callout.hide()
-                    runtime.overlay.select(null)
+                    runtime.setSelectedEvent(null)
                 }
                 runtime.callout.setReservedInsets(topOverlayHeight.toFloat(), bottomPanelHeight.toFloat())
                 runtime.callout.reposition()
@@ -343,6 +373,7 @@ fun MapScreen(
                 val map = frame.getChildAt(0) as MapView
                 val runtime = map.tag as MapRuntime
                 runtime.detached = true
+                runtime.prefetcher.cancel()
                 runtime.overlay.detach()
                 runtime.callout.hide()
                 map.onDetach()
@@ -598,16 +629,20 @@ internal fun sortEventsForPanel(events: List<Event>, location: UserLocation?): L
         },
     )
 
-private object CartoDarkTileSource : OnlineTileSourceBase(
+private class CartoDarkTileSource(retina: Boolean) : OnlineTileSourceBase(
     "CartoDB Dark",
     0,
-    19,
+    18,
     256,
     ".png",
     arrayOf("https://basemaps.cartocdn.com/dark_all/"),
+    "© OpenStreetMap contributors © CARTO",
+    TileSourcePolicy(4, TileSourcePolicy.FLAG_USER_AGENT_MEANINGFUL),
 ) {
+    private val filenameSuffix = if (retina) "@2x.png" else ".png"
+
     override fun getTileURLString(tileIndex: Long): String =
-        baseUrl + MapTileIndex.getZoom(tileIndex) + "/" + MapTileIndex.getX(tileIndex) + "/" + MapTileIndex.getY(tileIndex) + mImageFilenameEnding
+        baseUrl + MapTileIndex.getZoom(tileIndex) + "/" + MapTileIndex.getX(tileIndex) + "/" + MapTileIndex.getY(tileIndex) + filenameSuffix
 }
 
 private val DarkOsmColorFilter = ColorMatrixColorFilter(
@@ -624,16 +659,16 @@ private val DarkOsmColorFilter = ColorMatrixColorFilter(
 private fun cartoRequiresApiKey(): Boolean {
     val connection = runCatching {
         URL("https://basemaps.cartocdn.com/dark_all/13/4950/2560.png").openConnection() as HttpURLConnection
-    }.getOrElse { return false }
+    }.getOrElse { return true }
     return try {
         connection.connectTimeout = 5_000
         connection.readTimeout = 5_000
         connection.setRequestProperty("User-Agent", "Mero/1.0")
-        if (connection.responseCode != HttpURLConnection.HTTP_OK) return false
+        if (connection.responseCode != HttpURLConnection.HTTP_OK) return true
         val digest = MessageDigest.getInstance("SHA-256").digest(connection.inputStream.readBytes())
         digest.toHexString() == "cc3f31364a735d9a8179af36b3db7617cdff8bdb0248654ebcc3df91607abedc"
     } catch (_: Exception) {
-        false
+        true
     } finally {
         connection.disconnect()
     }
@@ -645,7 +680,9 @@ private class MapRuntime(
     val map: MapView,
     val overlay: EventsOverlay,
     val callout: CalloutController,
+    val cartoTileSource: OnlineTileSourceBase,
 ) {
+    val prefetcher = TilePrefetcher(map)
     var tileSourceName: String? = null
     var cameraLat = MoscowFallback.latitude
     var cameraLng = MoscowFallback.longitude
@@ -653,12 +690,20 @@ private class MapRuntime(
     private var currentEvents: List<Event> = emptyList()
     private var lastEvents: List<Event>? = null
     private var lastZoom = Double.NaN
+    private var selectedEventId: String? = null
+
+    fun setSelectedEvent(eventId: String?) {
+        if (selectedEventId == eventId) return
+        selectedEventId = eventId
+        overlay.select(eventId)
+        updateEvents(currentEvents, force = true)
+    }
 
     fun updateEvents(events: List<Event>, force: Boolean = false) {
         currentEvents = events
         val zoom = map.zoomLevelDouble
         if (force || lastEvents != events || lastZoom.isNaN() || kotlin.math.abs(zoom - lastZoom) >= 0.4) {
-            overlay.updateItems(EventClusterer.build(events, zoom), zoom)
+            overlay.updateItems(EventClusterer.build(events, zoom, selectedEventId), zoom)
             lastEvents = events
             lastZoom = zoom
             map.postInvalidate()
@@ -670,13 +715,18 @@ private class MapRuntime(
     }
 }
 
-private fun installMapListeners(map: MapView, saveZoom: (Double) -> Unit) {
+private fun installMapListeners(
+    map: MapView,
+    saveZoom: (Double) -> Unit,
+    onViewportChanged: () -> Unit,
+) {
     map.setMapListener(object : MapListener {
         override fun onScroll(event: ScrollEvent): Boolean {
             val runtime = map.tag as? MapRuntime ?: return false
             runtime.cameraLat = map.mapCenter.latitude
             runtime.cameraLng = map.mapCenter.longitude
             runtime.callout.reposition()
+            onViewportChanged()
             return true
         }
 
@@ -686,12 +736,9 @@ private fun installMapListeners(map: MapView, saveZoom: (Double) -> Unit) {
                 if (runtime.detached) return@post
                 val zoom = map.zoomLevelDouble
                 saveZoom(zoom)
-                if (zoom < 12) {
-                    runtime.overlay.select(null)
-                    runtime.callout.hide()
-                }
                 runtime.refreshForZoom()
                 runtime.callout.reposition()
+                onViewportChanged()
             }
             return true
         }

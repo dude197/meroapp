@@ -59,10 +59,6 @@ class CalloutController(
 
     fun reposition() {
         val current = event ?: return
-        if (mapView.zoomLevelDouble < 12) {
-            hide()
-            return
-        }
         val availableWidth = (mapView.width - 16 * density).toInt().coerceAtLeast(1)
         if (callout.layoutParams.width > availableWidth) {
             callout.layoutParams = callout.layoutParams.apply { width = availableWidth }

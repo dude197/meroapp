@@ -30,6 +30,7 @@ class EventsOverlay(private val context: Context) : Overlay() {
 
     private val density = context.resources.displayMetrics.density
     private var items: List<DisplayItem> = emptyList()
+    private var orderedItems: List<DisplayItem> = emptyList()
     private var liveIds: Set<String> = emptySet()
     private var zoom = 14.2
     private var selectedId: String? = null
@@ -93,11 +94,13 @@ class EventsOverlay(private val context: Context) : Overlay() {
             selectedId = null
             onEmptyTap?.invoke()
         }
+        orderedItems = sortItems(value)
         updateAnimationState()
     }
 
     fun select(eventId: String?) {
         selectedId = eventId
+        orderedItems = sortItems(items)
         map?.postInvalidate()
     }
 
@@ -135,15 +138,7 @@ class EventsOverlay(private val context: Context) : Overlay() {
         val projection = mapView.projection
         val compact = zoom < 11
         hitBoxes.clear()
-        val sorted = items.sortedWith(
-            compareBy(
-                { it is DisplayItem.Single && it.event.id == selectedId },
-                { it is DisplayItem.Single && it.event.isHot },
-                { it is DisplayItem.Single && it.event.id in liveIds },
-                { it is DisplayItem.Single },
-            ),
-        )
-        for (item in sorted) {
+        for (item in orderedItems) {
             val point = projection.toPixels(item.center(), null)
             val margin = 120 * density
             if (point.x < -margin || point.x > mapView.width + margin || point.y < -margin || point.y > mapView.height + margin) continue
@@ -356,6 +351,15 @@ class EventsOverlay(private val context: Context) : Overlay() {
         }
         return false
     }
+
+    private fun sortItems(value: List<DisplayItem>): List<DisplayItem> = value.sortedWith(
+        compareBy<DisplayItem>(
+            { it is DisplayItem.Single && it.event.id == selectedId },
+            { it is DisplayItem.Single && it.event.isHot },
+            { it is DisplayItem.Single && it.event.id in liveIds },
+            { it is DisplayItem.Single },
+        ),
+    )
 
     private fun baseline(y: Float) = y - (textPaint.descent() + textPaint.ascent()) / 2
     private fun meroColor(color: androidx.compose.ui.graphics.Color): Int = Color.argb(

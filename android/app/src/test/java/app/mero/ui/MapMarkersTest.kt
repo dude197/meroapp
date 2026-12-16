@@ -51,6 +51,18 @@ class MapMarkersTest {
     }
 
     @Test
+    fun selectedEventStaysSingleWhenOtherEventsCluster() {
+        val events = List(3) { index -> event("same-$index") }
+
+        val items = EventClusterer.build(events, zoom = 10.0, selectedEventId = "same-1")
+
+        val selected = items.filterIsInstance<DisplayItem.Single>().single()
+        assertEquals("same-1", selected.event.id)
+        assertEquals(2, items.filterIsInstance<DisplayItem.Cluster>().single().events.size)
+        assertEquals(3, items.sumOf { if (it is DisplayItem.Single) 1 else if (it is DisplayItem.Multi) it.events.size else (it as DisplayItem.Cluster).events.size })
+    }
+
+    @Test
     fun clusteringUsesRunningCentroidInsteadOfFirstPoint() {
         val events = listOf(
             event("a").copy(lat = 55.75, lng = 37.60),

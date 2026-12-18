@@ -1,16 +1,13 @@
 package app.mero.ui
 
 import androidx.annotation.DrawableRes
-import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.rememberSwipeToDismissBoxState
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.remember
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,27 +17,22 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -166,7 +158,7 @@ fun ChatListScreen(
     modifier: Modifier = Modifier,
 ) {
     Column(modifier.fillMaxSize().background(MeroColors.Background)) {
-        Text("Чаты", style = MeroType.ScreenTitle, color = MeroColors.Text, modifier = Modifier.padding(16.dp))
+        Text("Чаты", style = MeroType.EventTitle, color = MeroColors.Text, modifier = Modifier.padding(16.dp))
         if (events.isEmpty()) {
             EmptyState("Чатов пока нет", "Чат появится после записи на событие.", Modifier.weight(1f))
         } else {
@@ -176,7 +168,7 @@ fun ChatListScreen(
                         Modifier.fillMaxWidth().clickable { onOpen(event) }.padding(horizontal = 16.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        LetterAvatar(event.title, eventCategoryColor(event))
+                        EventArtwork(event, Modifier.size(54.dp).clip(RoundedCornerShape(18.dp)), 26.dp)
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Text(
@@ -187,7 +179,7 @@ fun ChatListScreen(
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
-                                "Чат участников · ${event.currentParticipants}",
+                                "${participantCount(event.currentParticipants)} · ${eventTime(event)}",
                                 style = MeroType.Meta,
                                 color = MeroColors.SecondaryText,
                                 maxLines = 1,
@@ -201,140 +193,6 @@ fun ChatListScreen(
                         )
                     }
                     MeroDividerLine()
-                }
-            }
-        }
-    }
-}
-
-@Composable
-fun EventChatScreen(
-    event: Event,
-    state: MeroUiState,
-    viewModel: MeroViewModel,
-    modifier: Modifier = Modifier,
-) {
-    var draft by rememberSaveable(event.id) { mutableStateOf("") }
-    val listState = rememberLazyListState()
-    var members by remember(event.id) { mutableStateOf<Map<String, app.mero.model.Participant>>(emptyMap()) }
-    val senders = state.messages.map { it.senderId }.toSet()
-    LaunchedEffect(event.id, senders) {
-        if (senders.isNotEmpty()) {
-            try {
-                members = viewModel.participants(event.id).associateBy { it.id }
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                // Keep chat readable when profile data is unavailable.
-            }
-        }
-    }
-    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
-    LaunchedEffect(owner, event.id) {
-        owner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
-            while (true) {
-                viewModel.refreshChat(event.id)
-                kotlinx.coroutines.delay(5_000)
-            }
-        }
-    }
-    LaunchedEffect(state.messages.size) {
-        val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index
-        if (state.messages.isNotEmpty() && (lastVisible == null || lastVisible >= state.messages.lastIndex - 1 ||
-            state.messages.last().senderId == state.user?.id)) {
-            listState.scrollToItem(state.messages.lastIndex)
-        }
-    }
-    Column(modifier.fillMaxSize().background(MeroColors.Background).imePadding()) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(onClick = viewModel::closeChat) {
-                Icon(painterResource(R.drawable.ic_back), "Назад", tint = MeroColors.Text)
-            }
-            Column(Modifier.weight(1f)) {
-                Text("Чат · ${event.title}", style = MeroType.PanelTitle, color = MeroColors.Text, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text("Участники · ${event.currentParticipants}", style = MeroType.Meta, color = MeroColors.SecondaryText)
-            }
-        }
-        MeroDividerLine()
-        if (state.chatLoading) {
-            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(color = MeroColors.Event)
-            }
-        } else if (state.messages.isEmpty()) {
-            EmptyState("Сообщений пока нет", "Начните общение с участниками события.", Modifier.weight(1f))
-        } else {
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.weight(1f),
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                itemsIndexed(state.messages, key = { _, message -> message.id }) { index, message ->
-                    val outgoing = message.senderId == state.user?.id
-                    val day = notificationDay(message.createdAt)
-                    val previous = state.messages.getOrNull(index - 1)
-                    val newDay = previous == null || notificationDay(previous.createdAt) != day
-                    val showName = newDay || previous?.senderId != message.senderId
-                    val member = members[message.senderId]
-                    val name = member?.name ?: "Участник " + message.senderId.take(4).uppercase()
-                    if (newDay) Text(day, Modifier.fillMaxWidth().padding(vertical = 10.dp), style = MeroType.Meta,
-                        color = MeroColors.SecondaryText, textAlign = TextAlign.Center)
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = if (outgoing) Arrangement.End else Arrangement.Start) {
-                        if (!outgoing) {
-                            if (showName) MemberAvatar(name, member?.avatar, 32.dp) else Spacer(Modifier.width(32.dp))
-                            Spacer(Modifier.width(8.dp))
-                        }
-                        Column(Modifier.fillMaxWidth(0.82f)
-                            .background(if (outgoing) MeroColors.Event else MeroColors.Surface,
-                                RoundedCornerShape(16.dp, 16.dp, if (outgoing) 4.dp else 16.dp, if (outgoing) 16.dp else 4.dp))
-                            .padding(horizontal = 13.dp, vertical = 9.dp)) {
-                            if (!outgoing && showName) {
-                                Text(name, style = MeroType.ListTitle, color = MeroColors.Event)
-                                Spacer(Modifier.height(3.dp))
-                            }
-                            Text(if (message.isHidden) "Сообщение скрыто модератором" else message.text,
-                                style = MeroType.Body, color = if (outgoing) MeroColors.OnEvent else MeroColors.Text)
-                            Text(messageTime(message.createdAt), Modifier.align(Alignment.End), style = MeroType.Caption,
-                                color = if (outgoing) MeroColors.OnEvent else MeroColors.SecondaryText)
-                        }
-                    }
-                }
-            }
-        }
-        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            MeroTextField(
-                value = draft,
-                onValueChange = { draft = it },
-                placeholder = "Сообщение…",
-                modifier = Modifier.weight(1f),
-                maxLines = 4,
-                enabled = !state.sendingMessage,
-            )
-            Spacer(Modifier.width(8.dp))
-            IconButton(
-                onClick = {
-                    viewModel.sendMessage(draft) { success ->
-                        if (success) draft = ""
-                    }
-                },
-                enabled = draft.isNotBlank() && !state.chatLoading && !state.sendingMessage,
-                modifier = Modifier.size(48.dp).background(MeroColors.Event, CircleShape),
-            ) {
-                if (state.sendingMessage) {
-                    CircularProgressIndicator(
-                        color = MeroColors.OnEvent,
-                        strokeWidth = 2.dp,
-                        modifier = Modifier.size(22.dp),
-                    )
-                } else {
-                    Icon(
-                        painterResource(R.drawable.ic_send),
-                        "Отправить",
-                        tint = MeroColors.OnEvent,
-                    )
                 }
             }
         }
@@ -545,7 +403,7 @@ private fun formatProfilePhone(phone: String): String {
     return if (national.length == 10) "+7 ${formatRegistrationPhone(national)}" else phone
 }
 
-private fun notificationDay(value: String): String {
+internal fun notificationDay(value: String): String {
     val date = runCatching { Instant.parse(value).atZone(ZoneId.systemDefault()).toLocalDate() }.getOrNull()
         ?: return "Ранее"
     return when (date) {
@@ -555,6 +413,6 @@ private fun notificationDay(value: String): String {
     }
 }
 
-private fun messageTime(value: String): String = runCatching {
+internal fun messageTime(value: String): String = runCatching {
     Instant.parse(value).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("HH:mm"))
 }.getOrElse { "" }

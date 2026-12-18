@@ -46,9 +46,9 @@ internal fun timepadLink(url: String?): String? = url?.takeIf {
 }
 
 @Composable
-internal fun MemberAvatar(name: String, avatar: String?, size: Dp) {
+internal fun MemberAvatar(name: String, avatar: String?, size: Dp, color: androidx.compose.ui.graphics.Color = MeroColors.Event) {
     Box(Modifier.size(size).clip(CircleShape)) {
-        LetterAvatar(name, MeroColors.Event, size = size)
+        LetterAvatar(name, color, size = size)
         if (avatar?.startsWith("/uploads/") == true) {
             AsyncImage(BuildConfig.API_BASE_URL.substringBefore("/api/") + avatar, null,
                 modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)

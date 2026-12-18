@@ -151,8 +151,19 @@ class ApiIntegrationTest {
             setBody(SendMessageRequest("Встречаемся у входа"))
         }
         assertEquals(HttpStatusCode.Created, eventMessage.status)
+        suspend fun previews(token: String) = client.get("/api/v1/events/chat-previews") { bearer(token) }
+            .body<List<EventChatPreviewDto>>()
+        val preview = previews(second.token).single()
+        assertEquals(event.id, preview.eventId)
+        assertEquals(first.user.id, preview.senderId)
+        assertEquals("Встречаемся у входа", preview.text)
+        assertEquals(1, preview.unread)
+        assertEquals(1, previews(second.token).single().unread)
+        assertEquals(0, previews(first.token).single().unread)
+        assertTrue(previews(third.token).isEmpty())
         val eventMessages = client.get("/api/v1/events/${event.id}/chat/messages") { bearer(second.token) }
         assertEquals("Встречаемся у входа", eventMessages.body<List<MessageDto>>().single().text)
+        assertEquals(0, previews(second.token).single().unread)
         assertEquals(HttpStatusCode.OK, client.get("/api/v1/events/${event.id}/chat") { bearer(admin.token) }.status)
         assertTrue(client.get("/api/v1/chats") { bearer(first.token) }.body<List<ChatDto>>().isEmpty())
 

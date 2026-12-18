@@ -167,6 +167,10 @@ private fun MainContent(viewModel: MeroViewModel, state: MeroUiState) {
             }
             tab == MeroTab.CHATS -> screens.SaveableStateProvider("chats") {
                 ChatListScreen(
+                    previews = state.previews,
+                    failed = state.previewsFailed,
+                    userId = state.user?.id,
+                    refresh = viewModel::refreshPreviews,
                     events = state.joinedEvents,
                     onOpen = viewModel::openChat,
                     modifier = Modifier.padding(padding),

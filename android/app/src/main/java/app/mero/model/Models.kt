@@ -122,3 +122,13 @@ data class SendMessageRequest(val text: String)
 
 @Serializable
 data class ErrorResponse(val error: String, val message: String = error)
+
+@Serializable
+data class ChatPreview(
+    val eventId: String,
+    val senderId: String,
+    val senderName: String? = null,
+    val text: String,
+    val createdAt: String,
+    val unread: Int,
+)

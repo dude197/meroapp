@@ -151,54 +151,6 @@ fun EventListScreen(
 }
 
 @Composable
-fun ChatListScreen(
-    events: List<Event>,
-    onOpen: (Event) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Column(modifier.fillMaxSize().background(MeroColors.Background)) {
-        Text("Чаты", style = MeroType.EventTitle, color = MeroColors.Text, modifier = Modifier.padding(16.dp))
-        if (events.isEmpty()) {
-            EmptyState("Чатов пока нет", "Чат появится после записи на событие.", Modifier.weight(1f))
-        } else {
-            LazyColumn {
-                items(events, key = { it.id }) { event ->
-                    Row(
-                        Modifier.fillMaxWidth().clickable { onOpen(event) }.padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        EventArtwork(event, Modifier.size(54.dp).clip(RoundedCornerShape(18.dp)), 26.dp)
-                        Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                event.title,
-                                style = MeroType.ListTitle,
-                                color = MeroColors.Text,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                "${participantCount(event.currentParticipants)} · ${eventTime(event)}",
-                                style = MeroType.Meta,
-                                color = MeroColors.SecondaryText,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        Icon(
-                            painterResource(R.drawable.ic_chat),
-                            contentDescription = "Открыть чат ${event.title}",
-                            tint = MeroColors.Event,
-                        )
-                    }
-                    MeroDividerLine()
-                }
-            }
-        }
-    }
-}
-
-@Composable
 fun ProfileScreen(
     state: MeroUiState,
     onSettings: () -> Unit,

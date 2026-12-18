@@ -8,6 +8,7 @@ import app.mero.model.FavoriteStatus
 import app.mero.model.LoginRequest
 import app.mero.model.AppNotification
 import app.mero.model.Message
+import app.mero.model.ChatPreview
 import app.mero.model.RegisterRequest
 import app.mero.model.SendMessageRequest
 import app.mero.model.User
@@ -110,6 +111,9 @@ class MeroApi(private val baseUrl: String = BuildConfig.API_BASE_URL) {
 
     suspend fun participants(eventId: String, token: String): List<app.mero.model.Participant> =
         client.get("$baseUrl/events/$eventId/participants") { bearer(token) }.parse()
+
+    suspend fun chatPreviews(token: String): List<ChatPreview> =
+        client.get("$baseUrl/events/chat-previews") { bearer(token) }.parse()
 
     suspend fun eventMessages(eventId: String, token: String): List<Message> =
         client.get("$baseUrl/events/$eventId/chat/messages") { bearer(token) }.parse()

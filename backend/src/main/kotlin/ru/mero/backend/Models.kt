@@ -241,3 +241,13 @@ data class UnreadCountResponse(val count: Int)
 
 @Serializable
 data class ErrorResponse(val error: String, val message: String = error)
+
+@Serializable
+data class EventChatPreviewDto(
+    val eventId: String,
+    val senderId: String,
+    val senderName: String?,
+    val text: String,
+    val createdAt: String,
+    val unread: Int,
+)

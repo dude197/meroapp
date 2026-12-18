@@ -404,6 +404,16 @@ paths:
                     name: {type: string}
                     avatar: {type: string}
         '403': {$ref: '#/components/responses/Forbidden'}
+  /api/v1/events/chat-previews:
+    get:
+      tags: [Chats]
+      summary: Последние видимые сообщения и счётчики без отметки о прочтении
+      responses:
+        '200':
+          description: Чаты событий пользователя с сообщениями
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: '#/components/schemas/EventChatPreview'}}
   /api/v1/events/{id}/chat:
     get:
       tags: [Chats]
@@ -1046,6 +1056,16 @@ components:
             - $ref: '#/components/schemas/Message'
         unread: {type: integer}
         createdAt: {type: string, format: date-time}
+    EventChatPreview:
+      type: object
+      required: [eventId, senderId, text, createdAt, unread]
+      properties:
+        eventId: {type: string, format: uuid}
+        senderId: {type: string, format: uuid}
+        senderName: {type: string, nullable: true}
+        text: {type: string}
+        createdAt: {type: string, format: date-time}
+        unread: {type: integer}
     EventChat:
       type: object
       required: [id, eventId, title, participantsCount, createdAt]

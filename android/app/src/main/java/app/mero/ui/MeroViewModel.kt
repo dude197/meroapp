@@ -11,6 +11,7 @@ import app.mero.data.TimepadSnapshot
 import app.mero.model.AppNotification
 import app.mero.model.Event
 import app.mero.model.Message
+import app.mero.model.ChatPreview
 import app.mero.model.User
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -33,6 +34,8 @@ data class MeroUiState(
     val joinedEventIds: Set<String> = emptySet(),
     val favoriteEventIds: Set<String> = emptySet(),
     val notifications: List<AppNotification> = emptyList(),
+    val previews: Map<String, ChatPreview>? = null,
+    val previewsFailed: Boolean = false,
     val messages: List<Message> = emptyList(),
     val activeChatEventId: String? = null,
     val userLocation: UserLocation? = null,
@@ -295,6 +298,24 @@ class MeroViewModel(application: Application) : AndroidViewModel(application) {
         return api.participants(eventId, token)
     }
 
+    suspend fun refreshPreviews() {
+        val token = _state.value.token ?: return
+        val version = sessionVersion
+        val request = chatVersion
+        try {
+            val result = api.chatPreviews(token).associateBy { it.eventId }
+            if (isCurrent(token, version) && request == chatVersion) {
+                _state.value = _state.value.copy(previews = result, previewsFailed = false)
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (!isCurrent(token, version) || request != chatVersion) return
+            if (e is ApiException && e.statusCode == 401) handleFailure(e, token, version)
+            else _state.value = _state.value.copy(previewsFailed = true)
+        }
+    }
+
     fun openChat(event: Event) {
         if (_state.value.token == null) return
         chatVersion++
@@ -319,8 +340,16 @@ class MeroViewModel(application: Application) : AndroidViewModel(application) {
             // A send may have completed while the server was preparing this snapshot.
             val current = _state.value.messages
             val pending = if (current === previous) emptyList() else current.drop(previous.size)
+            val merged = (messages + pending).distinctBy { it.id }
+            val last = merged.lastOrNull { !it.isHidden }
+            val old = _state.value.previews.orEmpty()
+            val preview = last?.let {
+                ChatPreview(eventId, it.senderId, old[eventId]?.takeIf { p -> p.senderId == it.senderId }?.senderName,
+                    it.text, it.createdAt, 0)
+            }
             _state.value = _state.value.copy(
-                messages = (messages + pending).distinctBy { it.id },
+                previews = if (preview == null) old - eventId else old + (eventId to preview),
+                messages = merged,
                 chatLoading = false,
             )
         } catch (e: kotlinx.coroutines.CancellationException) {

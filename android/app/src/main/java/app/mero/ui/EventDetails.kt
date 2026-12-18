@@ -56,12 +56,27 @@ internal fun MemberAvatar(name: String, avatar: String?, size: Dp, color: androi
     }
 }
 
+private val timepadImageId = Regex("/[0-9a-fA-F-]{36}/?")
+
+internal fun posterUrl(raw: String?, thumbnail: Boolean = false): String? {
+    val value = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    val url = if (value.startsWith("//")) "https:$value" else value
+    val uri = runCatching { URI(url) }.getOrNull() ?: return null
+    if (uri.host == null || uri.scheme !in setOf("https", "http")) return null
+    if (uri.host != "ucare.timepad.ru") return url
+    val secure = url.replaceFirst("http://", "https://")
+    if (!timepadImageId.matches(uri.path) || uri.query != null || uri.fragment != null) return secure
+    val size = if (thumbnail) "360x360" else "1200x900"
+    return secure.trimEnd('/') + "/-/preview/$size/"
+}
+
 @Composable
 internal fun EventArtwork(event: Event, modifier: Modifier, iconSize: Dp) {
     Box(modifier.background(MeroColors.Surface), contentAlignment = Alignment.Center) {
         Icon(painterResource(categoryIcons.getValue(categoryOf(event))), null, Modifier.size(iconSize), tint = eventCategoryColor(event))
-        if (!event.photoUrl.isNullOrBlank()) {
-            AsyncImage(event.photoUrl, null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        val poster = remember(event.photoUrl, iconSize) { posterUrl(event.photoUrl, thumbnail = iconSize < 48.dp) }
+        if (poster != null) {
+            AsyncImage(poster, null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         }
     }
 }

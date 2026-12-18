@@ -172,6 +172,38 @@ class MapMarkersTest {
         assertEquals("23 события", eventCountLabel(23))
     }
 
+    @Test
+    fun nearbyMarkersRemainSeparatedAfterCentroidMoves() {
+        val events = List(48) { i ->
+            event("pin-$i").copy(lat = 55.75 + i / 8 * 0.002, lng = 37.60 + i % 8 * 0.003)
+        }
+        for (zoom in listOf(12.0, 13.5, 14.0, 16.0)) {
+            val world = 256 * Math.pow(2.0, zoom)
+            val groups = EventClusterer.build(events, zoom, worldDp = world)
+            val points = groups.map {
+                when (it) {
+                    is DisplayItem.Single -> it.event.lat to it.event.lng
+                    is DisplayItem.Cluster -> it.centerLat to it.centerLng
+                    is DisplayItem.Multi -> it.centerLat to it.centerLng
+                }
+            }
+            points.forEachIndexed { index, (lat, lng) ->
+                points.drop(index + 1).forEach { (lat2, lng2) ->
+                    assertTrue(EventClusterer.separation(lat, lng, lat2, lng2, world) >= app.mero.ui.map.MarkerSizes.spacing(zoom))
+                }
+            }
+        }
+    }
+
+    @Test
+    fun timepadPostersUseHttpsAndSizedPreviews() {
+        val path = "//ucare.timepad.ru/f4c0258c-a16b-4e42-82fb-dbc99282b461/"
+        assertEquals("https:${path}-/preview/360x360/", posterUrl(path, true))
+        assertEquals("https:${path}-/preview/1200x900/", posterUrl("http:$path"))
+        assertEquals("https://example.org/a.png", posterUrl("https://example.org/a.png"))
+        assertEquals(null, posterUrl(""))
+    }
+
     private fun event(
         id: String,
         tag: String = "Концерт",

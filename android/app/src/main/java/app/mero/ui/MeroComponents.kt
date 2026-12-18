@@ -209,58 +209,21 @@ fun EventRow(
     location: UserLocation? = null,
 ) {
     val ended = event.status != "active"
-    val fontScale = LocalDensity.current.fontScale
-    BoxWithConstraints(modifier.fillMaxWidth().clickable(onClick = onClick).padding(16.dp)) {
-        if (fontScale > 1.3f || maxWidth < 340.dp) {
-            Column {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        eventTime(event),
-                        style = MeroType.Time,
-                        color = if (ended) MeroColors.SecondaryText else MeroColors.Event,
-                        maxLines = 1,
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    CategoryLabel(event, Modifier.weight(1f))
-                    Spacer(Modifier.width(8.dp))
-                    PriceText(event)
-                }
-                Spacer(Modifier.height(4.dp))
-                EventBody(event, location)
-            }
-        } else {
-            Row(verticalAlignment = Alignment.Top) {
-                Text(
-                    eventTime(event).replace(" ", "\n"),
-                    style = MeroType.Time,
-                    color = if (ended) MeroColors.SecondaryText else MeroColors.Event,
-                    modifier = Modifier.width(64.dp),
-                    maxLines = 2,
-                )
-                Column(Modifier.weight(1f)) {
-                    CategoryLabel(event)
-                    EventBody(event, location)
-                }
-                Spacer(Modifier.width(8.dp))
+    Row(
+        modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        EventArtwork(event, Modifier.size(66.dp).clip(RoundedCornerShape(14.dp)), 28.dp)
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(eventTime(event), style = MeroType.ListTitle,
+                    color = if (ended) MeroColors.SecondaryText else MeroColors.Event)
+                Spacer(Modifier.weight(1f))
                 PriceText(event)
             }
+            EventBody(event, location)
         }
-    }
-}
-
-@Composable
-private fun CategoryLabel(event: Event, modifier: Modifier = Modifier) {
-    Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(6.dp).background(eventCategoryColor(event)))
-        Spacer(Modifier.width(6.dp))
-        Text(
-            event.tag,
-            style = MeroType.Meta,
-            color = MeroColors.SecondaryText,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
     }
 }
 

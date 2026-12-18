@@ -72,7 +72,6 @@ import app.mero.R
 import app.mero.model.Event
 import app.mero.ui.theme.MeroColors
 import app.mero.ui.map.CalloutController
-import app.mero.ui.map.EventClusterer
 import app.mero.ui.map.EventsOverlay
 import app.mero.ui.map.TilePrefetcher
 import app.mero.ui.map.distanceMeters
@@ -292,6 +291,7 @@ fun MapScreen(
                     setBackgroundColor(android.graphics.Color.rgb(17, 17, 17))
                     overlayManager.tilesOverlay.setLoadingBackgroundColor(android.graphics.Color.rgb(17, 17, 17))
                     overlayManager.tilesOverlay.setLoadingLineColor(android.graphics.Color.rgb(17, 17, 17))
+                    zoomController.setVisibility(org.osmdroid.views.CustomZoomButtonsController.Visibility.NEVER)
                     setMultiTouchControls(true)
                     controller.setZoom(cameraZoom)
                     controller.setCenter(GeoPoint(cameraLat, cameraLng))
@@ -317,7 +317,6 @@ fun MapScreen(
                 )
                 overlay.onEventTap = { event ->
                     overlay.select(event.id)
-                    runtime.setSelectedEvent(event.id)
                     callout.show(event)
                 }
                 overlay.onEventOpen = onSelect
@@ -325,11 +324,11 @@ fun MapScreen(
                     EventListBottomSheetDialogFragment.show(activity, events.map { it.id })
                 }
                 overlay.onClusterZoom = { center ->
-                    map.controller.setZoom((map.zoomLevelDouble + 2.5).coerceAtMost(16.0))
+                    map.controller.setZoom((map.zoomLevelDouble + 2.0).coerceAtMost(19.0))
                     map.controller.animateTo(center)
                 }
                 overlay.onEmptyTap = {
-                    runtime.setSelectedEvent(null)
+                    runtime.overlay.select(null)
                     callout.hide()
                 }
                 callout.onOpen = onSelect
@@ -375,11 +374,11 @@ fun MapScreen(
                 map.overlayManager.tilesOverlay.setLoadingLineColor(
                     android.graphics.Color.rgb(loadingColor, loadingColor, loadingColor),
                 )
-                runtime.updateEvents(filtered)
+                runtime.overlay.updateEvents(filtered, topOverlayHeight, bottomPanelHeight)
                 runtime.overlay.setUserLocation(displayedLocation, locationAvailable != true)
                 if (runtime.callout.selectedEventId() !in filtered.map { it.id }) {
                     runtime.callout.hide()
-                    runtime.setSelectedEvent(null)
+                    runtime.overlay.select(null)
                 }
                 runtime.callout.setReservedInsets(topOverlayHeight.toFloat(), bottomPanelHeight.toFloat())
                 runtime.callout.reposition()
@@ -572,6 +571,11 @@ fun MapScreen(
         EventFilterSheet(events, location, filters, onClose = { showFilters = false }) {
             filters = it
             showFilters = false
+            if (it.count > 0) it.applyTo(events, location).singleOrNull()?.let { event ->
+                followLocation = false
+                nearbyExpanded = false
+                mapView?.controller?.animateTo(GeoPoint(event.lat, event.lng))
+            }
         }
     }
 }
@@ -678,32 +682,7 @@ private class MapRuntime(
     var cameraLat = MoscowFallback.latitude
     var cameraLng = MoscowFallback.longitude
     var detached = false
-    private var currentEvents: List<Event> = emptyList()
-    private var lastEvents: List<Event>? = null
-    private var lastZoom = Double.NaN
-    private var selectedEventId: String? = null
 
-    fun setSelectedEvent(eventId: String?) {
-        if (selectedEventId == eventId) return
-        selectedEventId = eventId
-        overlay.select(eventId)
-        updateEvents(currentEvents, force = true)
-    }
-
-    fun updateEvents(events: List<Event>, force: Boolean = false) {
-        currentEvents = events
-        val zoom = map.zoomLevelDouble
-        if (force || lastEvents != events || lastZoom.isNaN() || kotlin.math.abs(zoom - lastZoom) >= 0.4) {
-            overlay.updateItems(EventClusterer.build(events, zoom, selectedEventId), zoom)
-            lastEvents = events
-            lastZoom = zoom
-            map.postInvalidate()
-        }
-    }
-
-    fun refreshForZoom() {
-        updateEvents(currentEvents, force = true)
-    }
 }
 
 private fun installMapListeners(
@@ -727,7 +706,6 @@ private fun installMapListeners(
                 if (runtime.detached) return@post
                 val zoom = map.zoomLevelDouble
                 saveZoom(zoom)
-                runtime.refreshForZoom()
                 runtime.callout.reposition()
                 onViewportChanged()
             }

@@ -6,6 +6,7 @@ import android.widget.TextView
 import app.mero.R
 import app.mero.model.Event
 import app.mero.ui.eventDateTime
+import app.mero.ui.posterUrl
 import coil.load
 import org.osmdroid.util.GeoPoint
 import org.osmdroid.views.MapView
@@ -35,7 +36,7 @@ class CalloutController(
             value.price == null -> "Цена не указана"
             else -> "${value.price.toInt()} ₽"
         }
-        callout.findViewById<ImageView>(R.id.calloutPhoto).load(value.photoUrl) {
+        callout.findViewById<ImageView>(R.id.calloutPhoto).load(posterUrl(value.photoUrl, thumbnail = true)) {
             placeholder(R.drawable.bg_gradient_placeholder)
             error(R.drawable.bg_gradient_placeholder)
             crossfade(true)
@@ -65,14 +66,14 @@ class CalloutController(
             callout.requestLayout()
         }
         val point = mapView.projection.toPixels(GeoPoint(current.lat, current.lng), null)
-        val markerRadius = MarkerSizes.of(current, mapView.zoomLevelDouble) * density / 2
+        val markerRadius = MarkerSizes.base(mapView.zoomLevelDouble) * density / 2
         val horizontal = point.x - callout.width / 2f
         val maxX = (mapView.width - callout.width - 8 * density).coerceAtLeast(8 * density)
         callout.translationX = horizontal.coerceIn(8 * density, maxX)
         val top = topInset + 8 * density
         val bottom = (mapView.height - bottomInset - callout.height - 8 * density).coerceAtLeast(top)
-        val above = point.y - callout.height - markerRadius - 2 * density
-        val below = point.y + markerRadius + 8 * density
+        val above = point.y - callout.height - 2 * markerRadius - 14 * density
+        val below = point.y + 8 * density
         callout.translationY = when {
             above in top..bottom -> above
             below in top..bottom -> below

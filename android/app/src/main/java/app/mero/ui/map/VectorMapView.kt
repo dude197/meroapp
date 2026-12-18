@@ -109,7 +109,7 @@ internal class VectorMapView(
     init {
         MapLibre.getInstance(context.applicationContext)
         surface = MapView(context, MapLibreMapOptions.createFromAttributes(context)
-            .textureMode(true).rotateGesturesEnabled(false).tiltGesturesEnabled(false)
+            .textureMode(false).rotateGesturesEnabled(false).tiltGesturesEnabled(false)
             .compassEnabled(false).logoEnabled(false))
         addView(surface)
         val bubble = LayoutInflater.from(context).inflate(R.layout.view_callout, this, false)
@@ -184,8 +184,8 @@ internal class VectorMapView(
         map?.uiSettings?.setAttributionMargins(gap, 0, gap, inset + gap)
     }
 
-    fun update(events: List<Event>, top: Int, bottom: Int, location: GeoPoint, fallback: Boolean) {
-        markers.updateEvents(events, top, bottom)
+    fun update(events: List<Event>, liveIds: Set<String>, top: Int, bottom: Int, location: GeoPoint, fallback: Boolean) {
+        markers.updateEvents(events, liveIds, top, bottom)
         val position = location.takeUnless { fallback }
         if (this.location != position) {
             this.location = position

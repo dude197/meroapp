@@ -129,7 +129,8 @@ fun EventDetails(event: Event, state: MeroUiState, viewModel: MeroViewModel, mod
     val favorite = event.id in state.favoriteEventIds
     val external = event.id.startsWith("tp_")
     val link = timepadLink(event.externalUrl)
-    val status = eventStatusText(event)
+    val now by eventClock(remember(event) { listOf(event) })
+    val status = eventStatusText(event) ?: if (eventIsPast(event, now)) "Завершено" else null
     val address = event.address?.takeIf { it.isNotBlank() } ?: event.city
     val clipboard = LocalClipboardManager.current
     val uriHandler = LocalUriHandler.current
@@ -174,7 +175,11 @@ fun EventDetails(event: Event, state: MeroUiState, viewModel: MeroViewModel, mod
                 Text(tag, Modifier.background(MeroColors.Event, CircleShape).padding(horizontal = 14.dp, vertical = 6.dp),
                     style = MeroType.Button, color = MeroColors.OnEvent)
                 Spacer(Modifier.height(10.dp))
-                InfoLine(R.drawable.ic_event, eventDateTime(event))
+                val zone = if (event.eventZone.id == "Europe/Moscow") " МСК" else ""
+                InfoLine(R.drawable.ic_event, eventDateTime(event) + zone)
+                if (event.happeningAt(now)) {
+                    Text("Идёт до ${eventEnding(event, now)}$zone", color = MeroColors.Success, style = MeroType.Meta)
+                }
                 InfoLine(R.drawable.ic_location, address + (state.userLocation?.let { " · " + distanceText(event, it) } ?: ""))
                 InfoLine(R.drawable.ic_ticket, eventPriceDetails(event))
                 if (event.ageMin > 0) InfoLine(R.drawable.ic_person, "Возраст от ${event.ageMin} лет")

@@ -98,7 +98,8 @@ import java.security.MessageDigest
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
-import java.time.ZoneId
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -142,7 +143,6 @@ fun MapScreen(
         val box = map.boundingBox
         area = MapArea(box.latNorth, box.lonWest, box.latSouth, box.lonEast)
     }
-    var bottomPanelHeight by remember { mutableIntStateOf(0) }
     var topOverlayHeight by remember { mutableIntStateOf(0) }
     val lifecycleOwner = LocalLifecycleOwner.current
     var displayedLocation by remember { mutableStateOf(MoscowFallback) }
@@ -158,7 +158,19 @@ fun MapScreen(
     }
     var online by remember { mutableStateOf(true) }
     var useOsmFallback by remember { mutableStateOf(false) }
-    val filtered = remember(events, filters, location) { filters.applyTo(events, location) }
+    val now by eventClock(events)
+    val filtered = remember(events, filters, location, now) {
+        filters.applyTo(events, location, now).map { event ->
+            val start = event.starts
+            if (start == null || !event.id.startsWith("tp_")) event else {
+                val hot = start.epochSecond - now.epochSecond in -3600L..10800L
+                if (hot == event.isHot) event else event.copy(isHot = hot)
+            }
+        }
+    }
+    val liveIds = remember(filtered, now) {
+        filtered.filter { it.happeningAt(now) }.mapTo(mutableSetOf()) { it.id }
+    }
     val visible = remember(filtered, area) { area?.let { bounds -> filtered.filter { bounds.contains(it) } } ?: filtered }
     val activeFilterCount = filters.count
     val cityName = city?.trim().orEmpty()
@@ -283,7 +295,8 @@ fun MapScreen(
     BoxWithConstraints(
         modifier = modifier.fillMaxSize().clipToBounds().background(MeroColors.Background),
     ) {
-        val panelHeight = rememberPanelHeight(panel, maxHeight)
+        val panelHeight = panelHeight(panel, maxHeight)
+        val bottomPanelHeight = with(androidx.compose.ui.platform.LocalDensity.current) { panelHeight.roundToPx() }
         val compact = panel == PanelLevel.Pill
         if (vectorEnabled) AndroidView(
             modifier = Modifier.fillMaxSize().onSizeChanged { vectorView?.post { vectorView?.reportArea() } },
@@ -301,7 +314,7 @@ fun MapScreen(
                     onGroup = { group -> EventListBottomSheetDialogFragment.show(activity, group.map { it.id }) },
                 ).also { vectorView = it }
             },
-            update = { it.update(filtered, topOverlayHeight, bottomPanelHeight, displayedLocation, locationAvailable != true) },
+            update = { it.update(filtered, liveIds, topOverlayHeight, bottomPanelHeight, displayedLocation, locationAvailable != true) },
             onRelease = { it.dispose() },
         ) else AndroidView(
             modifier = Modifier.fillMaxSize().onSizeChanged { mapView?.let { map -> map.post { reportArea(map) } } },
@@ -408,7 +421,7 @@ fun MapScreen(
                 map.overlayManager.tilesOverlay.setLoadingLineColor(
                     android.graphics.Color.rgb(loadingColor, loadingColor, loadingColor),
                 )
-                runtime.overlay.updateEvents(filtered, topOverlayHeight, bottomPanelHeight)
+                runtime.overlay.updateEvents(filtered, liveIds, topOverlayHeight, bottomPanelHeight)
                 runtime.overlay.setUserLocation(displayedLocation, locationAvailable != true)
                 if (runtime.callout.selectedEventId() !in filtered.map { it.id }) {
                     runtime.callout.hide()
@@ -520,17 +533,17 @@ fun MapScreen(
         }
 
         MapFeed(
-            panel, { panel = it }, panelHeight, maxHeight, visible, filtered, location,
+            panel, { panel = it }, maxHeight, visible, filtered, location, now,
             favoriteIds, onFavorite, onSelect, updating, loadFailed, timepadNotice, onRetry,
-            Modifier.align(Alignment.BottomCenter).onSizeChanged { bottomPanelHeight = it.height },
+            Modifier.align(Alignment.BottomCenter),
         )
     }
 
     if (showFilters) {
-        EventFilterSheet(events, location, filters, onClose = { showFilters = false }) {
+        EventFilterSheet(events, location, filters, now, onClose = { showFilters = false }) {
             filters = it
             showFilters = false
-            if (it.count > 0) it.applyTo(events, location).singleOrNull()?.let { event ->
+            if (it.count > 0) it.applyTo(events, location, now).singleOrNull()?.let { event ->
                 followLocation = false
                 panel = PanelLevel.Pill
                 moveCamera(GeoPoint(event.lat, event.lng))
@@ -539,34 +552,47 @@ fun MapScreen(
     }
 }
 
-internal fun matchesDateFilter(event: Event, filter: String, today: LocalDate = LocalDate.now()): Boolean {
-    if (filter == "Все") return true
-    val date = runCatching {
-        Instant.parse(event.startAt).atZone(ZoneId.systemDefault()).toLocalDate()
-    }.getOrNull() ?: return false
-    return when (filter) {
-        "Сегодня" -> date == today
-        "Завтра" -> date == today.plusDays(1)
-        "Выходные" -> {
-            val saturday = when (today.dayOfWeek) {
-                DayOfWeek.SATURDAY -> today
-                DayOfWeek.SUNDAY -> today.minusDays(1)
-                else -> today.plusDays((DayOfWeek.SATURDAY.value - today.dayOfWeek.value).toLong())
+@Composable
+internal fun eventClock(events: List<Event>): androidx.compose.runtime.State<Instant> {
+    val owner = LocalLifecycleOwner.current
+    return androidx.compose.runtime.produceState(Instant.now(), owner, events) {
+        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                val now = Instant.now()
+                value = now
+                // Wake at an interval boundary, and at least once per minute for date changes.
+                val millis = now.toEpochMilli()
+                var wait = 60000L - millis % 60000L
+                for (event in events) {
+                    event.starts?.let { if (it > now) wait = minOf(wait, it.toEpochMilli() - millis) }
+                    event.ends?.let { if (it > now) wait = minOf(wait, it.toEpochMilli() - millis) }
+                }
+                delay(wait.coerceAtLeast(1L))
             }
-            date == saturday || date == saturday.plusDays(1)
         }
-        else -> true
     }
 }
 
-internal fun sortEventsForPanel(events: List<Event>, location: UserLocation?): List<Event> =
-    events.sortedWith(
-        compareBy<Event> { event ->
-            location?.let { distanceMeters(it.lat, it.lng, event.lat, event.lng) } ?: 0.0
-        }.thenBy { event ->
-            runCatching { Instant.parse(event.startAt) }.getOrElse { Instant.MAX }
-        },
-    )
+internal fun matchesDateFilter(event: Event, filter: String, today: LocalDate = LocalDate.now(event.eventZone)): Boolean {
+    if (filter == "Все") return true
+    val start = event.starts ?: return false
+    val end = event.ends ?: return false
+    val first = when (filter) {
+        "Сегодня" -> today
+        "Завтра" -> today.plusDays(1)
+        "Выходные" -> if (today.dayOfWeek == DayOfWeek.SUNDAY) today.minusDays(1)
+            else today.plusDays((DayOfWeek.SATURDAY.value - today.dayOfWeek.value).toLong())
+        else -> return true
+    }
+    val after = first.plusDays(if (filter == "Выходные") 2 else 1)
+    return start < after.atStartOfDay(event.eventZone).toInstant() && end > first.atStartOfDay(event.eventZone).toInstant()
+}
+
+internal fun sortEventsForPanel(events: List<Event>, location: UserLocation?): List<Event> {
+    if (location == null) return events.sortedBy { it.starts ?: Instant.MAX }
+    val distances = events.associate { it.id to distanceMeters(location.lat, location.lng, it.lat, it.lng) }
+    return events.sortedWith(compareBy<Event> { distances[it.id] }.thenBy { it.starts ?: Instant.MAX })
+}
 
 private class CartoDarkTileSource(retina: Boolean) : OnlineTileSourceBase(
     "CartoDB Dark",

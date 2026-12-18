@@ -1,7 +1,10 @@
 package app.mero.ui
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.updateTransition
+import androidx.compose.animation.core.animateDp
+import androidx.compose.ui.graphics.graphicsLayer
+import java.time.Instant
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -40,25 +43,21 @@ private enum class FeedOrder(val label: String) {
     Distance("Ближе"), Time("По времени"), Popular("Популярные"), Live("Сейчас")
 }
 
-@Composable
-internal fun rememberPanelHeight(level: PanelLevel, height: Dp): Dp {
-    val target = when (level) {
-        PanelLevel.Pill -> 76.dp
-        PanelLevel.Half -> height * 0.53f
-        PanelLevel.Full -> height
-    }
-    return animateDpAsState(target, tween(230), label = "Высота ленты").value
+internal fun panelHeight(level: PanelLevel, height: Dp): Dp = when (level) {
+    PanelLevel.Pill -> 76.dp
+    PanelLevel.Half -> height * 0.53f
+    PanelLevel.Full -> height
 }
 
 @Composable
 internal fun MapFeed(
     level: PanelLevel,
     setLevel: (PanelLevel) -> Unit,
-    height: Dp,
     available: Dp,
     visible: List<Event>,
     filtered: List<Event>,
     location: UserLocation?,
+    now: Instant,
     favoriteIds: Set<String>,
     onFavorite: (Event) -> Unit,
     onSelect: (Event) -> Unit,
@@ -68,6 +67,10 @@ internal fun MapFeed(
     onRetry: () -> Unit,
     modifier: Modifier,
 ) {
+    val transition = updateTransition(level, label = "Панель событий")
+    val reveal = transition.animateDp(transitionSpec = { tween(245) }, label = "Сдвиг") {
+        if (it == PanelLevel.Pill) 0.dp else panelHeight(it, available)
+    }
     val pill = level == PanelLevel.Pill
     val full = level == PanelLevel.Full
     val short = available < 490.dp
@@ -84,15 +87,20 @@ internal fun MapFeed(
         },
     )
     BackHandler(!pill) { setLevel(if (full && !short) PanelLevel.Half else PanelLevel.Pill) }
-    val shape = if (pill) CircleShape else RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+    val previous = transition.currentState
+    val collapsed = pill && previous == PanelLevel.Pill
+    val sheetHeight = if (full || previous == PanelLevel.Full) available else panelHeight(PanelLevel.Half, available)
+    val shape = if (collapsed) CircleShape else RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
     val container = modifier.then(
-        if (pill) Modifier.padding(vertical = 14.dp).height(48.dp)
+        if (collapsed) Modifier.padding(vertical = 14.dp).height(48.dp)
             .widthIn(max = minOf(202.dp, (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp - 136.dp).coerceAtLeast(120.dp)))
-        else Modifier.fillMaxWidth().height(height).then(if (full) Modifier.statusBarsPadding() else Modifier)
-    ).clip(shape).background(MeroColors.Background.copy(alpha = if (pill) 0.95f else 1f))
+        else Modifier.fillMaxWidth().height(sheetHeight).graphicsLayer {
+            translationY = (sheetHeight - reveal.value).toPx()
+        }.then(if (full) Modifier.statusBarsPadding() else Modifier)
+    ).clip(shape).background(MeroColors.Background.copy(alpha = if (collapsed) 0.95f else 1f))
         .border(1.dp, Color.White.copy(alpha = 0.16f), shape)
     var all by rememberSaveable { mutableStateOf(false) }
-    var order by rememberSaveable { mutableStateOf(if (location == null) FeedOrder.Time else FeedOrder.Distance) }
+    var order by rememberSaveable { mutableStateOf(FeedOrder.Time) }
     val activeOrder = if (location == null && order == FeedOrder.Distance) FeedOrder.Time else order
     val list = rememberLazyListState()
     fun changeFeed(showAll: Boolean, mode: FeedOrder) {
@@ -100,7 +108,7 @@ internal fun MapFeed(
         order = mode
         list.requestScrollToItem(0)
     }
-    if (pill) {
+    if (collapsed) {
         Row(container.then(header).clickable {
             if (failed && filtered.isEmpty()) onRetry()
             if (all) changeFeed(false, activeOrder)
@@ -118,15 +126,16 @@ internal fun MapFeed(
     }
 
     val source = if (all) filtered else visible
-    val events = remember(source, location, activeOrder) {
+    val events = remember(source, location, activeOrder, now) {
         when (activeOrder) {
             FeedOrder.Distance -> sortEventsForPanel(source, location)
-            FeedOrder.Time -> sortEventsForPanel(source, null)
+            FeedOrder.Time -> byNextStart(source, now)
             FeedOrder.Popular -> source.sortedWith(compareByDescending<Event> { it.currentParticipants }
                 .thenByDescending { it.isHot }.thenByDescending { it.priority })
-            FeedOrder.Live -> sortEventsForPanel(EventFilters(date = "Сейчас").applyTo(source, location), location)
+            FeedOrder.Live -> sortEventsForPanel(EventFilters(date = "Сейчас").applyTo(source, location, now), location)
         }
     }
+    // Only the layer moves during the transition. The list and the map keep stable constraints.
     Box(container) {
         Column(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxWidth().then(header).clickable {
@@ -174,7 +183,7 @@ internal fun MapFeed(
                     }
                 }
                 items(events, key = { it.id }) { event ->
-                    FeedRow(event, location, event.id in favoriteIds, { onSelect(event) }, { onFavorite(event) })
+                    FeedRow(event, location, now, event.id in favoriteIds, { onSelect(event) }, { onFavorite(event) })
                     MeroDividerLine()
                 }
             }
@@ -191,14 +200,16 @@ internal fun MapFeed(
 }
 
 @Composable
-private fun FeedRow(event: Event, location: UserLocation?, saved: Boolean, open: () -> Unit, save: () -> Unit) {
+private fun FeedRow(event: Event, location: UserLocation?, now: Instant, saved: Boolean, open: () -> Unit, save: () -> Unit) {
     Row(Modifier.fillMaxWidth().clickable(onClick = open).padding(start = 16.dp, end = 4.dp, top = 13.dp, bottom = 13.dp),
         verticalAlignment = Alignment.CenterVertically) {
         EventArtwork(event, Modifier.size(72.dp).clip(RoundedCornerShape(15.dp)), 30.dp)
         Column(Modifier.weight(1f).padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(event.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MeroType.ListTitle, color = MeroColors.Text)
-            Text(eventDateTime(event) + (location?.let { " · " + distanceText(event, it) } ?: ""),
-                color = MeroColors.SecondaryText, style = MeroType.Meta, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val live = event.happeningAt(now)
+            val time = if (live) "Идёт до ${eventEnding(event, now)}" else eventDateTime(event)
+            Text(time + (location?.let { " · " + distanceText(event, it) } ?: ""),
+                color = if (live) MeroColors.Success else MeroColors.SecondaryText, style = MeroType.Meta, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (event.isFree || event.price != null) Text(eventPriceDetails(event), color = MeroColors.Event, style = MeroType.Meta)
             else Text(event.address ?: event.city, color = MeroColors.SecondaryText, style = MeroType.Meta,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -209,4 +220,9 @@ private fun FeedRow(event: Event, location: UserLocation?, saved: Boolean, open:
                 tint = if (saved) MeroColors.Event else MeroColors.SecondaryText)
         }
     }
+}
+
+internal fun byNextStart(events: List<Event>, now: Instant): List<Event> {
+    val (upcoming, started) = events.partition { it.starts?.isAfter(now) == true }
+    return upcoming.sortedBy { it.starts } + started.sortedBy { it.ends }
 }

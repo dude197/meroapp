@@ -1,6 +1,10 @@
 package app.mero.model
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
+import java.time.Instant
+import java.time.ZoneId
+import java.time.temporal.ChronoUnit
 
 @Serializable
 data class User(
@@ -51,7 +55,28 @@ data class Event(
     val createdAt: String,
     val externalUrl: String? = null,
     val moderationStatus: String = "approved",
-)
+) {
+    // Parse once per received record, outside the UI sorting and drawing loops.
+    @Transient val starts: Instant? = runCatching { Instant.parse(startAt) }.getOrNull()
+    @Transient val ends: Instant? = if (endAt == null) starts?.plus(6, ChronoUnit.HOURS)
+        else runCatching { Instant.parse(endAt) }.getOrNull()
+
+    val eventZone: ZoneId get() = when {
+        id.startsWith("tp_") || city.equals("Москва", true) || city.equals("Московская область", true) -> moscow
+        else -> ZoneId.systemDefault()
+    }
+
+    fun availableAt(now: Instant): Boolean =
+        status == "active" && starts != null && ends != null && ends > starts && ends > now
+
+    // Without a published end the six-hour cutoff is for expiry only.
+    fun happeningAt(now: Instant): Boolean =
+        endAt != null && availableAt(now) && starts?.isAfter(now) == false
+
+    companion object {
+        private val moscow = ZoneId.of("Europe/Moscow")
+    }
+}
 
 @Serializable
 data class LoginRequest(val phone: String, val password: String)

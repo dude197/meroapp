@@ -34,19 +34,15 @@ internal data class EventFilters(
 
     fun applyTo(events: List<Event>, location: UserLocation?, now: Instant = Instant.now()): List<Event> =
         events.filter { event ->
-            (query.isBlank() || listOf(event.title, event.city, event.tag, event.address.orEmpty()).any {
+            event.availableAt(now) && (query.isBlank() || listOf(event.title, event.city, event.tag, event.address.orEmpty()).any {
                 it.contains(query.trim(), ignoreCase = true)
             }) && (categories.isEmpty() || categoryOf(event) in categories) &&
                 (!free || event.isFree) &&
-                (if (date == "Сейчас") event.happeningAt(now) else matchesDateFilter(event, date)) &&
+                (if (date == "Сейчас") event.happeningAt(now) else date == "Все" || matchesDateFilter(event, date, now.atZone(event.eventZone).toLocalDate())) &&
                 (radius == null || (location != null &&
                     distanceMeters(location.lat, location.lng, event.lat, event.lng) <= radius * 1000))
         }
 }
-
-private fun Event.happeningAt(now: Instant): Boolean = runCatching {
-    status == "active" && !Instant.parse(startAt).isAfter(now) && endAt != null && Instant.parse(endAt).isAfter(now)
-}.getOrDefault(false)
 
 internal val categoryIcons = linkedMapOf(
     "Концерты" to R.drawable.ic_concert, "Выставки" to R.drawable.ic_art,
@@ -81,11 +77,12 @@ internal fun EventFilterSheet(
     events: List<Event>,
     location: UserLocation?,
     initial: EventFilters,
+    now: Instant,
     onClose: () -> Unit,
     onApply: (EventFilters) -> Unit,
 ) {
     var draft by rememberSaveable { mutableStateOf(initial) }
-    val total = remember(events, location, draft) { draft.applyTo(events, location).size }
+    val total = remember(events, location, draft, now) { draft.applyTo(events, location, now).size }
     ModalBottomSheet(
         onDismissRequest = onClose,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),

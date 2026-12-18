@@ -57,7 +57,6 @@ import app.mero.model.Event
 import app.mero.ui.theme.MeroColors
 import app.mero.ui.theme.MeroType
 import java.time.Instant
-import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.atan2
@@ -65,13 +64,19 @@ import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.sqrt
 
-fun eventTime(event: Event): String = runCatching {
-    Instant.parse(event.startAt).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("dd.MM HH:mm"))
-}.getOrElse { "—" }
+private val clockTime = DateTimeFormatter.ofPattern("HH:mm")
+private val shortTime = DateTimeFormatter.ofPattern("dd.MM HH:mm")
+private val eventDate = DateTimeFormatter.ofPattern("d MMMM, HH:mm", Locale.forLanguageTag("ru"))
 
-fun eventDateTime(event: Event): String = runCatching {
-    Instant.parse(event.startAt).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("d MMMM, HH:mm", Locale.forLanguageTag("ru")))
-}.getOrElse { event.startAt }
+fun eventTime(event: Event): String = event.starts?.atZone(event.eventZone)?.format(shortTime) ?: "—"
+
+fun eventDateTime(event: Event): String = event.starts?.atZone(event.eventZone)?.format(eventDate) ?: event.startAt
+
+internal fun eventEnding(event: Event, now: Instant): String {
+    val end = event.ends?.atZone(event.eventZone) ?: return ""
+    return if (end.toLocalDate() == now.atZone(event.eventZone).toLocalDate()) end.format(clockTime)
+        else end.format(shortTime)
+}
 
 fun distanceText(event: Event, location: UserLocation?): String {
     if (location == null) return "—"

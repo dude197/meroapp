@@ -83,20 +83,20 @@ class EventsOverlay(private val context: Context) : Overlay() {
         iconCache.clear()
     }
 
-    fun updateEvents(value: List<Event>, top: Int, bottom: Int) {
+    fun updateEvents(value: List<Event>, live: Set<String>, top: Int, bottom: Int) {
         if (topInset != top || bottomInset != bottom) {
             topInset = top
             bottomInset = bottom
             map?.postInvalidate()
         }
-        if (events == value) return
+        if (events == value && liveIds == live) return
         events = value
-        liveIds = events.filter { it.isLive }.mapTo(mutableSetOf()) { it.id }
+        liveIds = live
         rebuildPlaces()
     }
 
     private fun rebuildPlaces() {
-        places = EventClusterer.places(events, selectedId)
+        places = EventClusterer.places(events, selectedId, liveIds)
         lastWorld = Double.NaN
         map?.postInvalidate()
     }

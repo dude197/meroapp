@@ -18,24 +18,10 @@ sealed interface DisplayItem {
     data class Cluster(val events: List<Event>, val centerLat: Double, val centerLng: Double) : DisplayItem
 }
 
-val Event.isLive: Boolean
-    get() {
-        val now = Instant.now()
-        if (now.isBefore(startInstant() ?: return false)) return false
-        if (now.isAfter(startInstant()!!.plus(Duration.ofHours(4)))) return false
-        val end = endAt?.let { value -> runCatching { Instant.parse(value) }.getOrNull() }
-            ?: startInstant()!!.plus(Duration.ofHours(3))
-        return status == "active" && now.isBefore(end)
-    }
+val Event.isLive: Boolean get() = happeningAt(Instant.now())
 
 val Event.isLongRunning: Boolean
-    get() {
-        val start = startInstant() ?: return false
-        val end = endAt?.let { value -> runCatching { Instant.parse(value) }.getOrNull() } ?: return false
-        return Duration.between(start, end).toDays() >= 7
-    }
-
-fun Event.startInstant(): Instant? = runCatching { Instant.parse(startAt) }.getOrNull()
+    get() = starts != null && ends != null && Duration.between(starts, ends).toDays() >= 7
 
 object EventClusterer {
     const val MAX_MARKERS = 60
@@ -67,12 +53,15 @@ object EventClusterer {
         return arrange(places(all, selectedEventId), zoom, all.firstOrNull { it.id == selectedEventId }, worldDp)
     }
 
-    internal fun places(all: List<Event>, selectedEventId: String?): List<List<Event>> {
-        val live = all.filter { it.isLive }.mapTo(mutableSetOf()) { it.id }
+    internal fun places(
+        all: List<Event>,
+        selectedEventId: String?,
+        live: Set<String> = all.filter { it.isLive }.mapTo(mutableSetOf()) { it.id },
+    ): List<List<Event>> {
         val sorted = all.sortedWith(
             compareByDescending<Event> { it.isHot && it.status == "active" }
                 .thenByDescending { it.id in live }
-                .thenBy { it.startAt },
+                .thenBy { it.starts ?: Instant.MAX },
         )
         val exactGroups = sorted.filter { it.id != selectedEventId }.groupBy { it.lat to it.lng }.values
         val short = exactGroups.filter { group -> group.none { it.isLongRunning } }

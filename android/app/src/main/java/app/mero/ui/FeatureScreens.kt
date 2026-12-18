@@ -51,8 +51,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 internal fun eventIsPast(event: Event, now: Instant): Boolean =
-    event.status == "finished" || event.status == "cancelled" ||
-        runCatching { !Instant.parse(event.endAt ?: event.startAt).isAfter(now) }.getOrDefault(false)
+    !event.availableAt(now)
 
 internal fun eventCountLabel(count: Int): String {
     val word = when {
@@ -123,9 +122,9 @@ fun EventListScreen(
         if (events.isEmpty()) {
             EmptyState("Пока пусто", emptyText, Modifier.weight(1f))
         } else if (onRemove != null) {
-            val (past, upcoming) = remember(events) {
-                val now = Instant.now()
-                events.sortedBy { it.startAt }.partition { eventIsPast(it, now) }
+            val now by eventClock(events)
+            val (past, upcoming) = remember(events, now) {
+                events.sortedBy { it.starts }.partition { eventIsPast(it, now) }
             }
             LazyColumn(Modifier.padding(horizontal = 18.dp)) {
                 items(upcoming, key = { it.id }) {

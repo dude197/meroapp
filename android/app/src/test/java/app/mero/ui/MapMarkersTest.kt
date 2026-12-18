@@ -92,7 +92,7 @@ class MapMarkersTest {
         val monday = LocalDate.of(2026, 12, 14)
         val eventAt = { day: LocalDate ->
             event(day.toString()).copy(
-                startAt = day.atStartOfDay(ZoneId.systemDefault()).toInstant().toString(),
+                startAt = day.atStartOfDay(ZoneId.of("Europe/Moscow")).toInstant().toString(),
             )
         }
 
@@ -221,6 +221,46 @@ class MapMarkersTest {
         assertTrue(area.contains(event("west").copy(lng = 179.0)))
         assertTrue(area.contains(event("east").copy(lng = -179.0)))
         assertTrue(!area.contains(event("outside")))
+    }
+
+    @Test
+    fun moscowMidnightUsesLocalDateAndEndIsExclusive() {
+        val now = Instant.parse("2026-12-18T21:00:00Z")
+        val item = event("tp_1", startAt = now.toString(), endAt = now.plusSeconds(18000).toString())
+        assertEquals("19.12 00:00", eventTime(item))
+        assertEquals(listOf(item), EventFilters(date = "Сегодня").applyTo(listOf(item), null, now))
+        assertEquals(listOf(item), EventFilters(date = "Завтра").applyTo(listOf(item), null, now.minusSeconds(1)))
+        assertTrue(item.happeningAt(now.plusSeconds(17999)))
+        assertTrue(EventFilters().applyTo(listOf(item), null, now.plusSeconds(18000)).isEmpty())
+    }
+
+    @Test
+    fun overnightEventsRemainVisibleUntilEnd() {
+        val now = Instant.parse("2026-12-18T21:00:00Z")
+        val item = event("overnight", startAt = now.minusSeconds(7200).toString(), endAt = now.plusSeconds(3600).toString())
+        assertTrue(matchesDateFilter(item, "Сегодня", LocalDate.of(2026, 12, 19)))
+        assertTrue(!matchesDateFilter(item.copy(endAt = now.toString()), "Сегодня", LocalDate.of(2026, 12, 19)))
+    }
+
+    @Test
+    fun unknownDurationExpiresAfterSixHoursWithoutClaimingLive() {
+        val now = Instant.parse("2026-12-18T12:00:00Z")
+        val item = event("unknown", startAt = now.toString())
+        assertTrue(item.availableAt(now.plusSeconds(21599)))
+        assertTrue(!item.happeningAt(now))
+        assertTrue(eventIsPast(item, now.plusSeconds(21600)))
+        assertTrue(!item.copy(status = "cancelled").availableAt(now))
+        assertTrue(!item.copy(startAt = "bad").availableAt(now))
+    }
+
+    @Test
+    fun upcomingStartsPrecedeOngoingEventsAndLiveLabelShowsLocalEnd() {
+        val now = Instant.parse("2026-12-18T17:00:00Z")
+        val live = event("live", startAt = now.minusSeconds(7200).toString(), endAt = now.plusSeconds(1800).toString())
+        val soon = event("soon", startAt = now.plusSeconds(60).toString())
+        val later = event("later", startAt = now.plusSeconds(1200).toString())
+        assertEquals(listOf(soon, later, live), byNextStart(listOf(live, later, soon), now))
+        assertEquals("20:30", eventEnding(live, now))
     }
 
     private fun event(

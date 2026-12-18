@@ -21,8 +21,7 @@ internal data class TimepadSnapshot(val savedAt: Long, val events: List<Event>) 
     fun activeAt(now: Long): TimepadSnapshot {
         val instant = Instant.ofEpochMilli(now)
         return copy(events = events.filter { event ->
-            event.id.startsWith("tp_") && event.status == "active" &&
-                (event.endAt == null || runCatching { Instant.parse(event.endAt).isAfter(instant) }.getOrDefault(false))
+            event.id.startsWith("tp_") && event.availableAt(instant)
         })
     }
 }

@@ -53,12 +53,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -74,6 +71,7 @@ import app.mero.ui.theme.MeroColors
 import app.mero.ui.map.CalloutController
 import app.mero.ui.map.EventsOverlay
 import app.mero.ui.map.VectorMapView
+import app.mero.ui.map.MapArea
 import app.mero.ui.map.TilePrefetcher
 import app.mero.ui.map.distanceMeters
 import app.mero.ui.theme.MeroType
@@ -108,6 +106,8 @@ private val MoscowFallback = GeoPoint(55.7522, 37.6156)
 
 @Composable
 fun MapScreen(
+    favoriteIds: Set<String>,
+    onFavorite: (Event) -> Unit,
     vectorEnabled: Boolean,
     city: String?,
     updating: Boolean,
@@ -135,17 +135,31 @@ fun MapScreen(
         if (vectorEnabled) vectorView?.moveTo(point) else mapView?.controller?.animateTo(point)
     }
     var followLocation by rememberSaveable { mutableStateOf(true) }
-    var nearbyExpanded by rememberSaveable { mutableStateOf(false) }
+    var panel by rememberSaveable { mutableStateOf(PanelLevel.Pill) }
+    var area by remember { mutableStateOf<MapArea?>(null) }
+    fun reportArea(map: MapView) {
+        if (map.width == 0 || map.height == 0) return
+        val box = map.boundingBox
+        area = MapArea(box.latNorth, box.lonWest, box.latSouth, box.lonEast)
+    }
     var bottomPanelHeight by remember { mutableIntStateOf(0) }
     var topOverlayHeight by remember { mutableIntStateOf(0) }
-    val density = LocalDensity.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var displayedLocation by remember { mutableStateOf(MoscowFallback) }
     var locationAvailable by remember { mutableStateOf<Boolean?>(null) }
+    var locating by remember { mutableStateOf(false) }
+    fun locationFailed() {
+        if (locating) {
+            followLocation = false
+            locating = false
+            android.widget.Toast.makeText(context, "Не удалось определить местоположение. Проверьте геолокацию и доступ к ней.", android.widget.Toast.LENGTH_LONG).show()
+        }
+        locationAvailable = false
+    }
     var online by remember { mutableStateOf(true) }
     var useOsmFallback by remember { mutableStateOf(false) }
     val filtered = remember(events, filters, location) { filters.applyTo(events, location) }
-    val orderedEvents = remember(filtered, location) { sortEventsForPanel(filtered, location) }
+    val visible = remember(filtered, area) { area?.let { bounds -> filtered.filter { bounds.contains(it) } } ?: filtered }
     val activeFilterCount = filters.count
     val cityName = city?.trim().orEmpty()
     val cityEvent = events.firstOrNull { it.city.equals(cityName, ignoreCase = true) }
@@ -188,19 +202,21 @@ fun MapScreen(
             context = context,
             onLocation = { point ->
                 displayedLocation = point
+                locating = false
                 locationAvailable = true
                 onLocationChange(point.latitude, point.longitude)
                 if (followLocation) moveCamera(point)
             },
-            onUnavailable = { locationAvailable = false },
+            onUnavailable = { locationFailed() },
         )
     }
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
-        if (locationEnabled && result.values.any { it }) locationController.start() else locationAvailable = false
+        if (locationEnabled && result.values.any { it }) locationController.start() else locationFailed()
     }
     LaunchedEffect(locationEnabled) {
         if (!locationEnabled) {
             locationController.stop()
+            locating = false
             displayedLocation = MoscowFallback
             locationAvailable = false
             return@LaunchedEffect
@@ -267,13 +283,15 @@ fun MapScreen(
     BoxWithConstraints(
         modifier = modifier.fillMaxSize().clipToBounds().background(MeroColors.Background),
     ) {
-        val compactHeight = maxHeight < 500.dp
+        val panelHeight = rememberPanelHeight(panel, maxHeight)
+        val compact = panel == PanelLevel.Pill
         if (vectorEnabled) AndroidView(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().onSizeChanged { vectorView?.post { vectorView?.reportArea() } },
             factory = { viewContext ->
                 VectorMapView(
                     viewContext, lifecycleOwner, GeoPoint(cameraLat, cameraLng), cameraZoom,
                     onGesture = { followLocation = false },
+                    onViewport = { area = it },
                     onCamera = { lat, lng, zoom ->
                         cameraLat = lat
                         cameraLng = lng
@@ -286,7 +304,7 @@ fun MapScreen(
             update = { it.update(filtered, topOverlayHeight, bottomPanelHeight, displayedLocation, locationAvailable != true) },
             onRelease = { it.dispose() },
         ) else AndroidView(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().onSizeChanged { mapView?.let { map -> map.post { reportArea(map) } } },
             factory = { viewContext ->
                 val cacheRoot = File(viewContext.cacheDir, "osmdroid").apply { mkdirs() }
                 Configuration.getInstance().apply {
@@ -364,10 +382,11 @@ fun MapScreen(
                     onViewportChanged = {
                         cameraLat = runtime.cameraLat
                         cameraLng = runtime.cameraLng
+                        reportArea(map)
                         runtime.prefetcher.schedule()
                     },
                 )
-                map.post { runtime.prefetcher.schedule() }
+                map.post { reportArea(map); runtime.prefetcher.schedule() }
                 frame
             },
             update = { frame ->
@@ -445,9 +464,11 @@ fun MapScreen(
             }
         }
 
-        IconButton(
+        if (panel != PanelLevel.Full) IconButton(
             onClick = {
+                panel = PanelLevel.Pill
                 followLocation = true
+                locating = true
                 if (!locationEnabled) {
                     onLocationEnabledChange(true)
                 } else if (locationPermissions.any {
@@ -455,6 +476,7 @@ fun MapScreen(
                     }
                 ) {
                     if (locationAvailable == true) {
+                        locating = false
                         moveCamera(displayedLocation)
                     } else {
                         locationAvailable = null
@@ -464,14 +486,19 @@ fun MapScreen(
                     permissionLauncher.launch(locationPermissions)
                 }
             },
+            enabled = !locating,
             modifier = Modifier.align(Alignment.BottomEnd)
-                .padding(end = 16.dp, bottom = with(density) { bottomPanelHeight.toDp() } + 16.dp)
+                .padding(end = 16.dp, bottom = if (compact) 14.dp else panelHeight + 10.dp)
+                .size(48.dp)
                 .background(MeroColors.Surface.copy(alpha = 0.82f), RoundedCornerShape(12.dp))
                 .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(12.dp)),
         ) {
-            Icon(
-                painterResource(R.drawable.ic_location),
+            if (locating) {
+                androidx.compose.material3.CircularProgressIndicator(Modifier.size(21.dp), color = MeroColors.Event, strokeWidth = 2.dp)
+            } else Icon(
+                painterResource(R.drawable.ic_recenter),
                 "Моя локация",
+                modifier = Modifier.size(23.dp),
                 tint = if (followLocation && locationAvailable == true) MeroColors.Navigation else MeroColors.SecondaryText,
             )
         }
@@ -492,94 +519,11 @@ fun MapScreen(
             }
         }
 
-        Column(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                .onSizeChanged { bottomPanelHeight = it.height }
-                .padding(horizontal = 12.dp, vertical = 10.dp)
-                .clip(RoundedCornerShape(18.dp))
-                .clickable {
-                    if (compactHeight) {
-                        EventListBottomSheetDialogFragment.show(activity, orderedEvents.map { it.id }, all = true)
-                    } else {
-                        nearbyExpanded = !nearbyExpanded
-                    }
-                }
-                .background(
-                    Brush.verticalGradient(
-                        listOf(
-                            MeroColors.Surface.copy(alpha = 0.84f),
-                            MeroColors.Background.copy(alpha = 0.68f),
-                        ),
-                    ),
-                    RoundedCornerShape(18.dp),
-                )
-                .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(18.dp)),
-        ) {
-            if (compactHeight) {
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        "Событий: ${filtered.size}",
-                        style = MeroType.PanelTitle,
-                        color = MeroColors.Text,
-                        modifier = Modifier.weight(1f),
-                    )
-                    ExpandEventsIcon(expanded = false)
-                }
-            } else {
-                Box(Modifier.padding(top = 8.dp).size(34.dp, 3.dp).align(Alignment.CenterHorizontally)
-                    .background(MeroColors.Divider, RoundedCornerShape(2.dp)))
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        if (location != null) "Рядом с вами · ${orderedEvents.size}" else "События · ${orderedEvents.size}",
-                        style = MeroType.PanelTitle,
-                        color = MeroColors.Text,
-                        modifier = Modifier.weight(1f),
-                    )
-                    ExpandEventsIcon(expanded = nearbyExpanded)
-                }
-            }
-            if (updating) {
-                Text(
-                    "Загружаем события…",
-                    style = MeroType.Meta,
-                    color = MeroColors.SecondaryText,
-                    modifier = Modifier.padding(start = 16.dp, bottom = 12.dp),
-                )
-            } else if (timepadNotice != null && !loadFailed) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(timepadNotice, Modifier.weight(1f), style = MeroType.Meta, color = MeroColors.SecondaryText)
-                    MeroTextButton("Обновить", onRetry, MeroColors.Event)
-                }
-            } else if (loadFailed) {
-                MeroTextButton("Повторить загрузку событий", onRetry)
-            }
-            if (!compactHeight && nearbyExpanded && filtered.isEmpty() && !updating && !loadFailed && timepadNotice == null) {
-                Text(
-                    "События не найдены. Измените поиск или фильтры.",
-                    style = MeroType.Meta,
-                    color = MeroColors.SecondaryText,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                )
-            } else if (!compactHeight && nearbyExpanded) {
-                orderedEvents.take(2).forEachIndexed { index, event ->
-                    EventRow(event, { onSelect(event) }, location = location)
-                    if (index == 0 && orderedEvents.size > 1) MeroDividerLine()
-                }
-                if (orderedEvents.size > 2) {
-                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        MeroTextButton("Все события: ${orderedEvents.size}", {
-                            EventListBottomSheetDialogFragment.show(activity, orderedEvents.map { it.id }, all = true)
-                        })
-                    }
-                }
-            }
-        }
+        MapFeed(
+            panel, { panel = it }, panelHeight, maxHeight, visible, filtered, location,
+            favoriteIds, onFavorite, onSelect, updating, loadFailed, timepadNotice, onRetry,
+            Modifier.align(Alignment.BottomCenter).onSizeChanged { bottomPanelHeight = it.height },
+        )
     }
 
     if (showFilters) {
@@ -588,25 +532,10 @@ fun MapScreen(
             showFilters = false
             if (it.count > 0) it.applyTo(events, location).singleOrNull()?.let { event ->
                 followLocation = false
-                nearbyExpanded = false
+                panel = PanelLevel.Pill
                 moveCamera(GeoPoint(event.lat, event.lng))
             }
         }
-    }
-}
-
-@Composable
-private fun ExpandEventsIcon(expanded: Boolean) {
-    Box(
-        Modifier.size(36.dp).background(MeroColors.Event.copy(alpha = 0.12f), RoundedCornerShape(12.dp)),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            painterResource(R.drawable.ic_chevron_up),
-            contentDescription = if (expanded) "Скрыть список" else "Показать список",
-            tint = MeroColors.Event,
-            modifier = Modifier.size(22.dp).rotate(if (expanded) 180f else 0f),
-        )
     }
 }
 
@@ -761,7 +690,7 @@ private class MapLocationController(
         client.requestLocationUpdates(request, callback, Looper.getMainLooper())
         val source = CancellationTokenSource()
         cancellation = source
-        client.getCurrentLocation(Priority.PRIORITY_BALANCED_POWER_ACCURACY, source.token)
+        client.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, source.token)
             .addOnSuccessListener { location: Location? -> location?.let { accept(it) } }
         handler.postDelayed({
             if (lastPoint == null) {

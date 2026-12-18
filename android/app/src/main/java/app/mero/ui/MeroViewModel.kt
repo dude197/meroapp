@@ -57,7 +57,10 @@ class MeroViewModel(application: Application) : AndroidViewModel(application) {
         val token = store.token()
         val user = store.user()
         _state.value = _state.value.copy(token = token, user = user, locationEnabled = store.locationEnabled())
-        if (token != null && user != null) refreshEvents()
+        if (token != null && user != null) {
+            restoreFavorites(user.id)
+            refreshEvents()
+        }
     }
 
     fun login(phone: String, password: String) = launchAuth {
@@ -94,6 +97,7 @@ class MeroViewModel(application: Application) : AndroidViewModel(application) {
                         user = response.user,
                         loading = false,
                     )
+                    restoreFavorites(response.user.id)
                     refreshEvents()
                     refreshNotifications()
                 }
@@ -135,8 +139,9 @@ class MeroViewModel(application: Application) : AndroidViewModel(application) {
                     return@launch
                 }
             runCatching { api.myEvents(token) to api.favorites(token) }
-                .onSuccess { (joined, favorites) ->
+                .onSuccess { (joined, remote) ->
                     if (!isCurrent(token, version)) return@onSuccess
+                    val favorites = remote + _state.value.favoriteEvents.filter { it.id.startsWith("tp_") }
                     _state.value = _state.value.copy(
                         joinedEvents = joined,
                         favoriteEvents = favorites,
@@ -249,11 +254,21 @@ class MeroViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun restoreFavorites(userId: String) {
+        val saved = store.timepadFavorites(userId)
+        _state.value = _state.value.copy(favoriteEvents = saved, favoriteEventIds = saved.map { it.id }.toSet())
+    }
+
     fun toggleFavorite(event: Event) {
         val token = _state.value.token ?: return
         val version = sessionVersion
         if (event.id.startsWith("tp_")) {
-            _state.value = _state.value.copy(error = "Внешнее событие нельзя сохранить в избранное")
+            val state = _state.value
+            val userId = state.user?.id ?: return
+            val saved = if (event.id in state.favoriteEventIds) state.favoriteEvents.filterNot { it.id == event.id }
+                else state.favoriteEvents + event
+            store.saveTimepadFavorites(userId, saved.filter { it.id.startsWith("tp_") })
+            _state.value = state.copy(favoriteEvents = saved, favoriteEventIds = saved.map { it.id }.toSet())
             return
         }
         val favorite = _state.value.favoriteEventIds.contains(event.id)

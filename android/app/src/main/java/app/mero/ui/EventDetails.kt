@@ -159,12 +159,10 @@ fun EventDetails(event: Event, state: MeroUiState, viewModel: MeroViewModel, mod
                 Icon(painterResource(R.drawable.ic_back), "Назад")
             }
             Text("Событие", Modifier.weight(1f), style = MeroType.ListTitle, color = MeroColors.SecondaryText)
-            if (!external) {
-                IconButton(onClick = { viewModel.toggleFavorite(event) }) {
-                    Icon(painterResource(R.drawable.ic_favorite), if (favorite) "Удалить из избранного" else "В избранное",
-                        Modifier.size(40.dp).background(if (favorite) MeroColors.Event else MeroColors.Surface, CircleShape).padding(10.dp),
-                        tint = if (favorite) MeroColors.OnEvent else MeroColors.Text)
-                }
+            IconButton(onClick = { viewModel.toggleFavorite(event) }) {
+                Icon(painterResource(R.drawable.ic_favorite), if (favorite) "Удалить из избранного" else "В избранное",
+                    Modifier.size(40.dp).background(if (favorite) MeroColors.Event else MeroColors.Surface, CircleShape).padding(10.dp),
+                    tint = if (favorite) MeroColors.OnEvent else MeroColors.Text)
             }
         }
         Column(Modifier.weight(1f).verticalScroll(scroll)) {

@@ -2,6 +2,7 @@ package app.mero.ui.map
 
 import android.content.Context
 import android.graphics.Point
+import android.graphics.PointF
 import android.view.LayoutInflater
 import android.widget.FrameLayout
 import androidx.lifecycle.DefaultLifecycleObserver
@@ -33,6 +34,7 @@ internal class VectorMapView(
     center: GeoPoint,
     zoom: Double,
     onGesture: () -> Unit,
+    private val onViewport: (MapArea) -> Unit,
     onCamera: (Double, Double, Double) -> Unit,
     onSelect: (Event) -> Unit,
     onGroup: (List<Event>) -> Unit,
@@ -59,6 +61,7 @@ internal class VectorMapView(
     private fun installLayers(loaded: Style) {
         if (disposed) return
         style = loaded
+        reportArea()
         loaded.addSource(GeoJsonSource("position"))
         loaded.addLayer(CircleLayer("position", "position").withProperties(
             circleRadius(7f), circleColor("#FFFFFF"), circleStrokeWidth(3f), circleStrokeColor("#EFB44B"),
@@ -139,6 +142,7 @@ internal class VectorMapView(
             }
             controller.addOnCameraMoveListener { callout.hide() }
             controller.addOnCameraIdleListener {
+                reportArea()
                 val camera = controller.cameraPosition
                 camera.target?.let { onCamera(it.latitude, it.longitude, camera.zoom + offset) }
                 refreshPins()
@@ -160,6 +164,14 @@ internal class VectorMapView(
     private fun project(point: GeoPoint): Point {
         val p = map?.projection?.toScreenLocation(point.latLng()) ?: return Point()
         return Point(p.x.roundToInt(), p.y.roundToInt())
+    }
+
+    fun reportArea() {
+        val projection = map?.projection ?: return
+        if (width == 0 || height == 0) return
+        val nw = projection.fromScreenLocation(PointF(0f, 0f))
+        val se = projection.fromScreenLocation(PointF(width.toFloat(), height.toFloat()))
+        onViewport(MapArea(nw.latitude, nw.longitude, se.latitude, se.longitude))
     }
 
     fun moveTo(point: GeoPoint) {

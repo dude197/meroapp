@@ -164,6 +164,8 @@ private fun MainContent(viewModel: MeroViewModel, state: MeroUiState) {
             )
             tab == MeroTab.MAP -> screens.SaveableStateProvider("map") {
                 MapScreen(
+                    favoriteIds = state.favoriteEventIds,
+                    onFavorite = viewModel::toggleFavorite,
                     vectorEnabled = vectorEnabled,
                     city = state.user?.city,
                     updating = state.loadingEvents || state.loadingTimepad,

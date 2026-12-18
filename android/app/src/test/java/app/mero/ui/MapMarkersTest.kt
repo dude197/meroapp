@@ -1,6 +1,7 @@
 package app.mero.ui
 
 import app.mero.model.Event
+import app.mero.ui.map.MapArea
 import app.mero.ui.map.DisplayItem
 import app.mero.ui.map.EventClusterer
 import org.junit.Assert.assertEquals
@@ -202,6 +203,24 @@ class MapMarkersTest {
         assertEquals("https:${path}-/preview/1200x900/", posterUrl("http:$path"))
         assertEquals("https://example.org/a.png", posterUrl("https://example.org/a.png"))
         assertEquals(null, posterUrl(""))
+    }
+
+    @Test
+    fun visibleAreaIncludesEdgesAndRejectsEventsOutside() {
+        val area = MapArea(55.8, 37.5, 55.7, 37.7)
+        val center = event("center")
+        val edge = event("edge").copy(lat = 55.8, lng = 37.5)
+        val north = event("north").copy(lat = 55.81)
+        val east = event("east").copy(lng = 37.71)
+        assertEquals(listOf(center, edge), listOf(center, edge, north, east).filter(area::contains))
+    }
+
+    @Test
+    fun viewportCanCrossDateLine() {
+        val area = MapArea(60.0, 170.0, 50.0, -170.0)
+        assertTrue(area.contains(event("west").copy(lng = 179.0)))
+        assertTrue(area.contains(event("east").copy(lng = -179.0)))
+        assertTrue(!area.contains(event("outside")))
     }
 
     private fun event(

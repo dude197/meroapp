@@ -379,7 +379,7 @@ fun EmptyState(title: String, subtitle: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun MeroWordmark(modifier: Modifier = Modifier, maxSize: androidx.compose.ui.unit.TextUnit = 64.sp) {
+fun MeroWordmark(modifier: Modifier = Modifier, maxSize: androidx.compose.ui.unit.TextUnit = 72.sp) {
     BoxWithConstraints(
         modifier = modifier.fillMaxWidth(),
         contentAlignment = Alignment.Center,
@@ -392,7 +392,7 @@ fun MeroWordmark(modifier: Modifier = Modifier, maxSize: androidx.compose.ui.uni
             style = MeroType.EventTitle.copy(
                 fontSize = fontSize,
                 lineHeight = fontSize * 1.0625f,
-                fontWeight = FontWeight.Bold,
+                fontWeight = FontWeight.ExtraBold,
                 letterSpacing = fontSize * -0.015625f,
             ),
             color = MeroColors.Text,

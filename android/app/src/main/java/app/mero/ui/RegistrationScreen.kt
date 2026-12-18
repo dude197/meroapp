@@ -131,7 +131,7 @@ fun RegistrationScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                MeroWordmark(maxSize = 48.sp)
+                MeroWordmark(maxSize = 64.sp)
                 Text(
                     text = "Шаг $step из 3",
                     style = MeroType.Caption,

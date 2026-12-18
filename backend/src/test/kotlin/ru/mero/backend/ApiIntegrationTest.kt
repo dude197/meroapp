@@ -15,6 +15,8 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.serialization.kotlinx.json.json
 import io.ktor.server.testing.testApplication
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -284,6 +286,69 @@ class ApiIntegrationTest {
         assertEquals(1, statuses.count { it == HttpStatusCode.OK })
         assertEquals(1, statuses.count { it == HttpStatusCode.Conflict })
         assertEquals(1, client.get("/api/v1/events/$eventId") { bearer(admin.token) }.body<EventDto>().currentParticipants)
+    }
+
+    @Test
+    fun concurrentEventChatMessages() = testApplication {
+        application { module(testConfig()) }
+        val client = createClient { install(ContentNegotiation) { json() } }
+        val admin = client.login("+79000000001", "admin123").body<AuthResponse>()
+        val members = (1..5).map { client.register("+7900000004$it", "Участник $it") }
+        val event = client.post("/api/v1/events") {
+            bearer(admin.token)
+            contentType(ContentType.Application.Json)
+            setBody(
+                EventRequest(
+                    title = "Одновременная отправка",
+                    lat = 55.75, lng = 37.61, city = "Москва",
+                    startAt = Instant.now().plus(1, ChronoUnit.DAYS).toString(),
+                    maxParticipants = members.size,
+                ),
+            )
+        }.body<EventDto>()
+        val path = "/api/v1/events/${event.id}"
+        members.forEach { member ->
+            assertEquals(HttpStatusCode.OK, client.post("$path/join") { bearer(member.token) }.status)
+        }
+
+        // Include concurrent first access, before anyone has opened the conversation.
+        val messages = "$path/chat/messages"
+        val expected = mutableMapOf<String, Pair<String, String>>()
+        repeat(10) { round ->
+            val sent = coroutineScope {
+                val start = CompletableDeferred<Unit>()
+                val jobs = members.mapIndexed { index, member ->
+                    async(start = CoroutineStart.UNDISPATCHED) {
+                        val text = "Раунд $round, автор $index"
+                        start.await()
+                        val response = client.post(messages) {
+                            bearer(member.token)
+                            contentType(ContentType.Application.Json)
+                            setBody(SendMessageRequest(text))
+                        }
+                        assertEquals(HttpStatusCode.Created, response.status)
+                        val message = response.body<MessageDto>()
+                        assertEquals(member.user.id, message.senderId)
+                        assertEquals(text, message.text)
+                        message
+                    }
+                }
+                start.complete(Unit)
+                jobs.awaitAll()
+            }
+            sent.forEach { expected[it.id] = it.senderId to it.text }
+            assertEquals((round + 1) * members.size, expected.size)
+            val histories = coroutineScope {
+                members.map { member ->
+                    async { client.get(messages) { bearer(member.token) }.body<List<MessageDto>>() }
+                }.awaitAll()
+            }
+            histories.forEach { history ->
+                assertEquals(expected.size, history.size)
+                assertEquals(expected, history.associate { it.id to (it.senderId to it.text) })
+                assertEquals(histories.first().map { it.id }, history.map { it.id })
+            }
+        }
     }
 
     private fun testConfig() = AppConfig(

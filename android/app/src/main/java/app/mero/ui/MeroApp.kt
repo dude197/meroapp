@@ -150,6 +150,8 @@ private fun MainContent(viewModel: MeroViewModel, state: MeroUiState) {
             )
             tab == MeroTab.MAP -> MapScreen(
                 city = state.user?.city,
+                updating = state.loadingEvents || state.loadingTimepad,
+                loadFailed = state.eventsFailed,
                 events = state.events,
                 location = state.userLocation,
                 locationEnabled = state.locationEnabled,

@@ -115,6 +115,8 @@ private val MoscowFallback = GeoPoint(55.7522, 37.6156)
 @Composable
 fun MapScreen(
     city: String?,
+    updating: Boolean,
+    loadFailed: Boolean,
     events: List<Event>,
     location: UserLocation?,
     locationEnabled: Boolean,
@@ -538,7 +540,17 @@ fun MapScreen(
                     ExpandEventsIcon(expanded = nearbyExpanded)
                 }
             }
-            if (!compactHeight && nearbyExpanded && filtered.isEmpty()) {
+            if (updating) {
+                Text(
+                    "Загружаем события…",
+                    style = MeroType.Meta,
+                    color = MeroColors.SecondaryText,
+                    modifier = Modifier.padding(start = 16.dp, bottom = 12.dp),
+                )
+            } else if (loadFailed) {
+                MeroTextButton("Повторить загрузку событий", onRetry)
+            }
+            if (!compactHeight && nearbyExpanded && filtered.isEmpty() && !updating && !loadFailed) {
                 Text(
                     "События не найдены. Измените поиск или фильтры.",
                     style = MeroType.Meta,

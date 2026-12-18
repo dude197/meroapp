@@ -21,6 +21,9 @@ data class MeroUiState(
     val user: User? = null,
     val token: String? = null,
     val events: List<Event> = emptyList(),
+    val loadingEvents: Boolean = false,
+    val loadingTimepad: Boolean = false,
+    val eventsFailed: Boolean = false,
     val selectedEvent: Event? = null,
     val joinedEvents: List<Event> = emptyList(),
     val favoriteEvents: List<Event> = emptyList(),
@@ -44,7 +47,7 @@ class MeroViewModel(application: Application) : AndroidViewModel(application) {
     val state: StateFlow<MeroUiState> = _state.asStateFlow()
     private var sessionVersion = 0L
     private var chatVersion = 0L
-    private var lastTimepadAttemptAt = 0L
+    private var lastTimepadSuccessAt = 0L
 
     init {
         val token = store.token()
@@ -74,6 +77,7 @@ class MeroViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun launchAuth(call: suspend () -> app.mero.model.AuthResponse) {
+        lastTimepadSuccessAt = 0L
         val version = ++sessionVersion
         viewModelScope.launch {
             _state.value = _state.value.copy(loading = true, error = null)
@@ -100,41 +104,59 @@ class MeroViewModel(application: Application) : AndroidViewModel(application) {
     fun refreshEvents() {
         val token = _state.value.token ?: return
         val version = sessionVersion
+        if (_state.value.loadingEvents) return
+        _state.value = _state.value.copy(loadingEvents = true, eventsFailed = false, error = null)
         viewModelScope.launch {
-            _state.value = _state.value.copy(loading = true, error = null)
-            runCatching {
-                val localEvents = api.events(token)
-                val existingExternal = _state.value.events.filter { it.id.startsWith("tp_") }
-                if (isCurrent(token, version)) {
-                    _state.value = _state.value.copy(events = localEvents + existingExternal, loading = false)
+            runCatching { api.events(token) }
+                .onSuccess { local ->
+                    if (!isCurrent(token, version)) return@launch
+                    val existing = _state.value.events.filter { it.id.startsWith("tp_") }
+                    _state.value = _state.value.copy(events = local + existing, loadingEvents = false)
+                    refreshTimepad(token, version)
                 }
-                val now = System.currentTimeMillis()
-                val shouldFetchExternal = now - lastTimepadAttemptAt >= 30 * 60 * 1000L
-                var externalWarning: String? = null
-                val externalEvents = if (shouldFetchExternal) {
-                    lastTimepadAttemptAt = now
-                    runCatching { api.timepadEvents(token) }.getOrElse {
-                        externalWarning = "Timepad временно недоступен. Показаны сохранённые события."
-                        existingExternal
+                .onFailure {
+                    if (!isCurrent(token, version)) return@launch
+                    _state.value = _state.value.copy(loadingEvents = false, eventsFailed = true)
+                    handleFailure(it, token, version)
+                    return@launch
+                }
+            runCatching { api.myEvents(token) to api.favorites(token) }
+                .onSuccess { (joined, favorites) ->
+                    if (!isCurrent(token, version)) return@onSuccess
+                    _state.value = _state.value.copy(
+                        joinedEvents = joined,
+                        favoriteEvents = favorites,
+                        joinedEventIds = joined.mapTo(mutableSetOf()) { it.id },
+                        favoriteEventIds = favorites.mapTo(mutableSetOf()) { it.id },
+                    )
+                }
+                .onFailure { handleFailure(it, token, version) }
+        }
+    }
+
+    private fun refreshTimepad(token: String, version: Long) {
+        if (_state.value.loadingTimepad || System.currentTimeMillis() - lastTimepadSuccessAt < 30 * 60 * 1000L) return
+        _state.value = _state.value.copy(loadingTimepad = true)
+        viewModelScope.launch {
+            runCatching { api.timepadEvents(token) }
+                .onSuccess { external ->
+                    if (!isCurrent(token, version)) return@onSuccess
+                    lastTimepadSuccessAt = System.currentTimeMillis()
+                    val local = _state.value.events.filterNot { it.id.startsWith("tp_") }
+                    _state.value = _state.value.copy(events = local + external, loadingTimepad = false)
+                }
+                .onFailure {
+                    if (!isCurrent(token, version)) return@onFailure
+                    if (it is ApiException && it.statusCode == 401) {
+                        handleFailure(it, token, version)
+                    } else {
+                        _state.value = _state.value.copy(
+                            loadingTimepad = false,
+                            eventsFailed = true,
+                            error = "Не удалось обновить события Timepad",
+                        )
                     }
-                } else {
-                    existingExternal
                 }
-                val joinedEvents = api.myEvents(token)
-                val favoriteEvents = api.favorites(token)
-                RefreshResult(localEvents + externalEvents, joinedEvents, favoriteEvents, externalWarning)
-            }.onSuccess { result ->
-                if (!isCurrent(token, version)) return@onSuccess
-                _state.value = _state.value.copy(
-                    events = result.events,
-                    joinedEvents = result.joinedEvents,
-                    favoriteEvents = result.favoriteEvents,
-                    joinedEventIds = result.joinedEvents.mapTo(mutableSetOf()) { it.id },
-                    favoriteEventIds = result.favoriteEvents.mapTo(mutableSetOf()) { it.id },
-                    loading = false,
-                    error = result.warning,
-                )
-            }.onFailure { handleFailure(it, token, version) }
         }
     }
 
@@ -350,7 +372,7 @@ class MeroViewModel(application: Application) : AndroidViewModel(application) {
         val oldToken = _state.value.token
         sessionVersion++
         chatVersion++
-        lastTimepadAttemptAt = 0L
+        lastTimepadSuccessAt = 0L
         store.clear()
         _state.value = MeroUiState()
         viewModelScope.launch {
@@ -382,11 +404,4 @@ class MeroViewModel(application: Application) : AndroidViewModel(application) {
         api.close()
         super.onCleared()
     }
-
-    private data class RefreshResult(
-        val events: List<Event>,
-        val joinedEvents: List<Event>,
-        val favoriteEvents: List<Event>,
-        val warning: String?,
-    )
 }

@@ -136,8 +136,8 @@ fun Route.apiRoutes(
             }
             get("/external/timepad/events") {
                 val user = jwtService.currentUser(call.principal())
-                rateLimitService.check("timepad:${user.id}", 5, Duration.ofHours(1))
-                call.respond(timepadService.fetchEvents())
+                rateLimitService.check("timepad:read:${user.id}", 30, Duration.ofMinutes(1))
+                call.respond(timepadService.fetchEvents(user.id))
             }
             post("/reports") {
                 val user = jwtService.currentUser(call.principal())

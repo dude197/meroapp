@@ -34,6 +34,21 @@ import org.jetbrains.exposed.sql.selectAll
 import org.jetbrains.exposed.sql.update
 import org.slf4j.LoggerFactory
 
+// The feed is shared across users. Only the single loader consumes a refresh quota.
+internal class TimepadFeedCache(private val now: () -> Instant = Instant::now) {
+    private val mutex = Mutex()
+    private var events: List<EventDto>? = null
+    private var expiresAt = Instant.MIN
+
+    suspend fun get(load: suspend () -> List<EventDto>): List<EventDto> = mutex.withLock {
+        events?.let { if (now().isBefore(expiresAt)) return@withLock it }
+        load().also {
+            events = it
+            expiresAt = now().plusSeconds(30 * 60)
+        }
+    }
+}
+
 class TimepadService(
     private val config: AppConfig,
     private val rateLimitService: RateLimitService,
@@ -41,25 +56,15 @@ class TimepadService(
     private val log = LoggerFactory.getLogger(TimepadService::class.java)
     private val json = Json { ignoreUnknownKeys = true }
     private val client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build()
-    private val mutex = Mutex()
+    private val feed = TimepadFeedCache()
     private val nominatimMutex = Mutex()
     private val geocodingCache = ConcurrentHashMap<String, Pair<Double, Double>>()
-    private var cachedEvents: List<EventDto>? = null
-    private var cacheExpiresAt: Instant = Instant.MIN
 
-    suspend fun fetchEvents(): List<EventDto> {
-        val now = Instant.now()
-        cachedEvents?.let { if (now.isBefore(cacheExpiresAt)) return it }
-        return mutex.withLock {
-            val lockTime = Instant.now()
-            cachedEvents?.let { if (lockTime.isBefore(cacheExpiresAt)) return@withLock it }
-            val token = config.timepadToken?.takeIf { it.isNotBlank() }
-                ?: throw ApiException(HttpStatusCode.ServiceUnavailable, "Timepad не настроен на сервере")
-            val events = loadAndMap(token, lockTime)
-            cachedEvents = events
-            cacheExpiresAt = lockTime.plusSeconds(30 * 60)
-            events
-        }
+    suspend fun fetchEvents(userId: String): List<EventDto> = feed.get {
+        val token = config.timepadToken?.takeIf { it.isNotBlank() }
+            ?: throw ApiException(HttpStatusCode.ServiceUnavailable, "Timepad не настроен на сервере")
+        rateLimitService.check("timepad:refresh:$userId", 5, Duration.ofHours(1))
+        loadAndMap(token, Instant.now())
     }
 
     private suspend fun loadAndMap(token: String, now: Instant): List<EventDto> {

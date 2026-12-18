@@ -6,4 +6,8 @@ build/
 local.properties
 *.apk
 *.aab
+*.jks
+*.keystore
+*.p12
+keystore.properties
 .DS_Store

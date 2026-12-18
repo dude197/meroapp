@@ -1,4 +1,5 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.net.URI
 
 plugins {
     id("com.android.application")
@@ -6,6 +7,13 @@ plugins {
     id("org.jetbrains.kotlin.plugin.serialization")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+
+val releaseApi = providers.environmentVariable("MERO_API_URL").orNull.orEmpty().trimEnd('/')
+val signingPath = providers.environmentVariable("MERO_KEYSTORE").orNull
+val signingAlias = providers.environmentVariable("MERO_KEY_ALIAS").orNull
+val storePass = providers.environmentVariable("MERO_STORE_PASSWORD").orNull
+val keyPass = providers.environmentVariable("MERO_KEY_PASSWORD").orNull
+val signingReady = listOf(signingPath, signingAlias, storePass, keyPass).all { !it.isNullOrBlank() }
 
 android {
     namespace = "app.mero"
@@ -18,11 +26,28 @@ android {
         versionCode = 1
         versionName = "1.0.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        buildConfigField(
-            "String",
-            "API_BASE_URL",
-            "\"${project.findProperty("API_BASE_URL") ?: "http://10.0.2.2:8080/api/v1"}\"",
-        )
+        manifestPlaceholders["allowHttp"] = "false"
+    }
+
+    signingConfigs {
+        if (signingReady) create("storeRelease") {
+            storeFile = file(requireNotNull(signingPath))
+            storePassword = storePass
+            keyAlias = signingAlias
+            keyPassword = keyPass
+        }
+    }
+
+    buildTypes {
+        debug {
+            manifestPlaceholders["allowHttp"] = "true"
+            val debugApi = project.findProperty("API_BASE_URL") ?: "http://10.0.2.2:8080/api/v1"
+            buildConfigField("String", "API_BASE_URL", "\"$debugApi\"")
+        }
+        release {
+            buildConfigField("String", "API_BASE_URL", "\"$releaseApi\"")
+            if (signingReady) signingConfig = signingConfigs.getByName("storeRelease")
+        }
     }
 
     buildFeatures {
@@ -43,6 +68,20 @@ android {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
     }
 }
+
+val checkReleaseSettings by tasks.registering {
+    val api = releaseApi
+    val signed = signingReady
+    doLast {
+        val url = URI(api)
+        require(url.scheme == "https" && url.host != null && url.host !in setOf("localhost", "10.0.2.2", "127.0.0.1") &&
+            url.path == "/api/v1" && url.userInfo == null && url.query == null && url.fragment == null) {
+            "Set MERO_API_URL to the deployed HTTPS endpoint ending in /api/v1"
+        }
+        require(signed) { "Configure MERO_KEYSTORE, MERO_KEY_ALIAS, MERO_STORE_PASSWORD and MERO_KEY_PASSWORD" }
+    }
+}
+tasks.matching { it.name == "preReleaseBuild" }.configureEach { dependsOn(checkReleaseSettings) }
 
 dependencies {
     val ktorVersion = "3.2.3"

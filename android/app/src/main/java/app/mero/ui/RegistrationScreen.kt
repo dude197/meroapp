@@ -253,17 +253,24 @@ fun RegistrationScreen(
 }
 
 internal object RegistrationPhoneVisualTransformation : VisualTransformation {
-    private val originalOffsets = intArrayOf(0, 1, 2, 4, 5, 6, 8, 9, 11, 12, 13)
-    private val transformedOffsets = intArrayOf(0, 1, 2, 3, 3, 4, 5, 6, 6, 7, 8, 8, 9, 10)
-
     override fun filter(text: AnnotatedString): TransformedText {
-        val formatted = formatRegistrationPhone(text.text)
+        val raw = text.text
+        val prefix = when {
+            raw.startsWith("+") -> raw.take(2)
+            raw.length == 11 && raw.first() in "78" -> raw.take(1)
+            else -> ""
+        }
+        val formatted = buildString {
+            append(prefix)
+            if (prefix.isNotEmpty() && raw.length > prefix.length) append(' ')
+            append(formatRegistrationPhone(raw.drop(prefix.length)))
+        }
+        val offsets = IntArray(raw.length + 1)
+        var count = 0
+        formatted.forEachIndexed { index, c -> if (c != ' ' && c != '-') offsets[++count] = index + 1 }
         val mapping = object : OffsetMapping {
-            override fun originalToTransformed(offset: Int): Int =
-                originalOffsets.getOrElse(offset) { originalOffsets.last() }.coerceAtMost(formatted.length)
-
-            override fun transformedToOriginal(offset: Int): Int =
-                transformedOffsets.getOrElse(offset) { transformedOffsets.last() }.coerceAtMost(text.length)
+            override fun originalToTransformed(offset: Int) = offsets[offset]
+            override fun transformedToOriginal(offset: Int) = offsets.indexOfLast { it <= offset }
         }
         return TransformedText(AnnotatedString(formatted), mapping)
     }

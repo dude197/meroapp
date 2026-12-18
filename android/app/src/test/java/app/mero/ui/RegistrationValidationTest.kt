@@ -63,4 +63,25 @@ class RegistrationValidationTest {
         assertFalse(isValidRegistrationPhone("899912345678"))
         assertFalse(isValidRegistrationPhone("+7999123456"))
     }
+
+    @Test
+    fun phoneInputLimitsTypingAndRejectsBrokenPastes() {
+        for (number in listOf("9991234567", "89991234567", "79991234567", "+79991234567")) {
+            val typed = (number + "123456").fold("") { previous, char -> phoneInput(previous, previous + char) }
+            assertEquals(number, typed)
+            for (length in 0..number.length) {
+                val partial = number.take(length)
+                val display = RegistrationPhoneVisualTransformation.filter(AnnotatedString(partial))
+                for (i in 0..length) {
+                    assertEquals(i, display.offsetMapping.transformedToOriginal(display.offsetMapping.originalToTransformed(i)))
+                }
+            }
+        }
+        assertEquals("+79991234567", phoneInput("", "+7 (999) 123-45-67"))
+        assertEquals("99", phoneInput("99", "99x"))
+        assertEquals("", phoneInput("", "+1 222 333 4444"))
+        assertEquals("", phoneInput("", "899912345678"))
+        assertEquals("999", phoneInput("9991", "999"))
+        assertEquals("+7 999 123-45-67", RegistrationPhoneVisualTransformation.filter(AnnotatedString("+79991234567")).text.text)
+    }
 }

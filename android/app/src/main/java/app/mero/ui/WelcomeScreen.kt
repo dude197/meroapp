@@ -44,7 +44,7 @@ import app.mero.ui.theme.MeroColors
 import app.mero.ui.theme.MeroType
 
 @Composable
-internal fun WelcomeScreen(onLogin: () -> Unit, onCreateAccount: () -> Unit) {
+internal fun WelcomeScreen(onLogin: () -> Unit, onCreateAccount: () -> Unit, loginOpen: Boolean) {
     val intro = remember { Animatable(0f) }
     LaunchedEffect(Unit) { intro.animateTo(1f, tween(400)) }
     BoxWithConstraints(Modifier.fillMaxSize().background(MeroColors.Background)) {
@@ -56,6 +56,7 @@ internal fun WelcomeScreen(onLogin: () -> Unit, onCreateAccount: () -> Unit) {
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             CityHeader(artHeight, compact)
+            if (loginOpen) return@Column
             Image(
                 painterResource(R.drawable.ic_mero_wordmark), "Mero",
                 Modifier.widthIn(max = if (compact) 230.dp else 320.dp).fillMaxWidth().height(if (compact) 54.dp else 78.dp)

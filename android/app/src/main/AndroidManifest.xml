@@ -10,7 +10,7 @@
         android:label="Mero"
         android:supportsRtl="true"
         android:theme="@style/Theme.Mero.Starting"
-        android:usesCleartextTraffic="true">
+        android:usesCleartextTraffic="${allowHttp}">
         <activity
             android:name=".MainActivity"
             android:exported="true"

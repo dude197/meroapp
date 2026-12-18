@@ -1,6 +1,14 @@
 package app.mero.ui
 
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.res.painterResource
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import app.mero.R
+import app.mero.ui.theme.MeroType
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.Arrangement
@@ -25,7 +33,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -43,12 +50,14 @@ fun LoginScreen(
 ) {
     var showLogin by rememberSaveable { mutableStateOf(initialLogin) }
 
-    WelcomeScreen(onLogin = { showLogin = true }, onCreateAccount = onCreateAccount)
+    WelcomeScreen(onLogin = { showLogin = true }, onCreateAccount = onCreateAccount, loginOpen = showLogin)
 
     if (showLogin) {
         ModalBottomSheet(
             onDismissRequest = { showLogin = false; viewModel.clearError() },
             containerColor = MeroColors.Background,
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         ) {
             DarkSheetSystemBars()
             LoginForm(viewModel, state)
@@ -70,7 +79,7 @@ private fun LoginForm(viewModel: MeroViewModel, state: MeroUiState) {
         }
         return
     }
-    FormColumn(title = "Вход", error = error ?: state.error) {
+    FormColumn(title = "Вход в Mero", error = error ?: state.error) {
         if (changed) Text("Пароль изменён. Войдите с новым паролем.")
         PhoneField(phone) { phone = it; error = null; viewModel.clearError() }
         PasswordField(password, { password = it; error = null; viewModel.clearError() }, ImeAction.Done)
@@ -85,27 +94,38 @@ private fun LoginForm(viewModel: MeroViewModel, state: MeroUiState) {
                 }
             },
             enabled = !state.loading,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp),
         )
-        if (!state.loading) MeroTextButton("Забыли пароль?", {
+        // The development server returns a test code. Production has no SMS transport yet.
+        if (app.mero.BuildConfig.DEBUG && !state.loading) MeroTextButton("Забыли пароль?", {
             password = ""
             error = null
             viewModel.clearError()
             recovering = true
-        })
+        }, MeroColors.Event)
     }
+}
+
+internal fun phoneInput(previous: String, raw: String): String {
+    val value = raw.filterNot { it.isWhitespace() || it in "()-" }
+    if (value.isEmpty() || value == "+") return value
+    val digits = value.removePrefix("+")
+    if (digits.any { it !in '0'..'9' }) return previous
+    if (value.startsWith("+") && !value.startsWith("+7")) return previous
+    val limit = if (digits.first() in "78") 11 else 10
+    // Reject overflow instead of silently turning an invalid paste into another phone number.
+    return if (digits.length <= limit) value else previous
 }
 
 @Composable
 internal fun PhoneField(phone: String, onChange: (String) -> Unit) {
     AuthField(
         value = phone,
-        onChange = { raw -> onChange(raw.filterNot { it.isWhitespace() || it in "()-" }) },
-        label = "Телефон (+7 или 8)",
+        onChange = { onChange(phoneInput(phone, it)) },
+        label = "Номер телефона",
+        hint = "+7 900 000-00-00",
         keyboardType = KeyboardType.Phone,
-        visualTransformation = if (phone.length <= 10 && phone.all { it in '0'..'9' }) {
-            RegistrationPhoneVisualTransformation
-        } else VisualTransformation.None,
+        visualTransformation = RegistrationPhoneVisualTransformation,
     )
 }
 
@@ -128,7 +148,7 @@ private fun RecoveryForm(
             PhoneField(phone) { onPhone(it); error = null }
         } else {
             Text("Введите код для $target. Код действует 10 минут.")
-            AuthField(code, { code = it.filter(Char::isDigit); error = null }, "Код из 6 цифр", KeyboardType.Number)
+            AuthField(code, { code = it.filter { digit -> digit in '0'..'9' }.take(6); error = null }, "Код из 6 цифр", KeyboardType.Number)
             PasswordField(password, { password = it; error = null }, ImeAction.Done, "Новый пароль")
         }
         MeroPrimaryButton(
@@ -188,10 +208,11 @@ private fun FormColumn(
             .fillMaxWidth()
             .verticalScroll(rememberScrollState())
             .imePadding()
-            .padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+            .padding(horizontal = 24.dp, vertical = 16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        Text(title, style = MeroType.EventTitle, color = MeroColors.Text)
         if (error != null) Text(error, color = MaterialTheme.colorScheme.error)
         content()
     }
@@ -205,6 +226,7 @@ internal fun AuthField(
     keyboardType: KeyboardType = KeyboardType.Text,
     imeAction: ImeAction = ImeAction.Next,
     prefix: (@Composable () -> Unit)? = null,
+    hint: String? = null,
     visualTransformation: VisualTransformation = VisualTransformation.None,
 ) {
     OutlinedTextField(
@@ -212,6 +234,7 @@ internal fun AuthField(
         onValueChange = onChange,
         label = { Text(label) },
         prefix = prefix,
+        placeholder = hint?.let { { Text(it, color = MeroColors.SecondaryText) } },
         visualTransformation = visualTransformation,
         keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = imeAction),
         modifier = Modifier.fillMaxWidth(),
@@ -234,8 +257,10 @@ internal fun PasswordField(
         onValueChange = onChange,
         label = { Text(label) },
         trailingIcon = {
-            androidx.compose.material3.TextButton(onClick = { visible = !visible }) {
-                Text(if (visible) "Скрыть" else "Показать")
+            IconButton(onClick = { visible = !visible }) {
+                Icon(painterResource(if (visible) R.drawable.ic_eye_off else R.drawable.ic_eye),
+                    if (visible) "Скрыть пароль" else "Показать пароль",
+                    tint = if (visible) MeroColors.Event else MeroColors.SecondaryText)
             }
         },
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = imeAction),
@@ -254,7 +279,7 @@ internal fun fieldColors() = OutlinedTextFieldDefaults.colors(
     focusedTextColor = MaterialTheme.colorScheme.onSurface,
     unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
     focusedBorderColor = MaterialTheme.colorScheme.primary,
-    unfocusedBorderColor = MaterialTheme.colorScheme.outline,
+    unfocusedBorderColor = MeroColors.ControlOutline.copy(alpha = 0.6f),
     focusedLabelColor = MaterialTheme.colorScheme.primary,
     unfocusedLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
     cursorColor = MaterialTheme.colorScheme.primary,

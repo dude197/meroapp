@@ -232,9 +232,8 @@ class MeroViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun openChat(event: Event) {
-        val token = _state.value.token ?: return
-        val session = sessionVersion
-        val request = ++chatVersion
+        if (_state.value.token == null) return
+        chatVersion++
         _state.value = _state.value.copy(
             selectedEvent = null,
             activeChatEventId = event.id,
@@ -243,19 +242,31 @@ class MeroViewModel(application: Application) : AndroidViewModel(application) {
             sendingMessage = false,
             error = null,
         )
-        viewModelScope.launch {
-            runCatching { api.eventMessages(event.id, token) }
-                .onSuccess {
-                    if (isCurrentChat(token, session, request, event.id)) {
-                        _state.value = _state.value.copy(messages = it, chatLoading = false)
-                    }
-                }
-                .onFailure {
-                    if (isCurrentChat(token, session, request, event.id)) {
-                        _state.value = _state.value.copy(chatLoading = false)
-                        handleFailure(it, token, session)
-                    }
-                }
+    }
+
+    suspend fun refreshChat(eventId: String) {
+        val token = _state.value.token ?: return
+        val session = sessionVersion
+        val request = chatVersion
+        if (!isCurrentChat(token, session, request, eventId)) return
+        val previous = _state.value.messages
+        try {
+            val messages = api.eventMessages(eventId, token)
+            if (!isCurrentChat(token, session, request, eventId)) return
+            // A send may have completed while the server was preparing this snapshot.
+            val current = _state.value.messages
+            val pending = if (current === previous) emptyList() else current.drop(previous.size)
+            _state.value = _state.value.copy(
+                messages = (messages + pending).distinctBy { it.id },
+                chatLoading = false,
+            )
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (!isCurrentChat(token, session, request, eventId)) return
+            val initial = _state.value.chatLoading
+            _state.value = _state.value.copy(chatLoading = false)
+            if (initial || (e is ApiException && e.statusCode == 401)) handleFailure(e, token, session)
         }
     }
 
@@ -272,7 +283,7 @@ class MeroViewModel(application: Application) : AndroidViewModel(application) {
                 .onSuccess {
                     if (isCurrentChat(token, session, request, eventId)) {
                         _state.value = _state.value.copy(
-                            messages = _state.value.messages + it,
+                            messages = (_state.value.messages + it).distinctBy { message -> message.id },
                             sendingMessage = false,
                         )
                         onResult(true)

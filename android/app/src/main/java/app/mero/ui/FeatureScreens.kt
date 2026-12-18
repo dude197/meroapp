@@ -1,6 +1,7 @@
 package app.mero.ui
 
 import androidx.annotation.DrawableRes
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -66,6 +67,21 @@ fun EventDetails(event: Event, state: MeroUiState, viewModel: MeroViewModel) {
     val statusText = eventStatusText(event)
     val clipboard = LocalClipboardManager.current
     val address = event.address ?: event.city
+    var confirmLeave by rememberSaveable(event.id) { mutableStateOf(false) }
+    if (confirmLeave) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { confirmLeave = false },
+            title = { Text("Отменить участие?") },
+            text = { Text("Вы потеряете доступ к чату события «${event.title}».") },
+            confirmButton = {
+                MeroTextButton("Отменить участие", {
+                    confirmLeave = false
+                    if (event.id in state.joinedEventIds) viewModel.toggleParticipation(event)
+                }, MeroColors.Danger)
+            },
+            dismissButton = { MeroTextButton("Остаться", { confirmLeave = false }) },
+        )
+    }
     var addressCopied by rememberSaveable(event.id) { mutableStateOf(false) }
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
@@ -221,7 +237,7 @@ fun EventDetails(event: Event, state: MeroUiState, viewModel: MeroViewModel) {
                 } else {
                     MeroPrimaryButton(
                         text = if (joined) "Отменить участие" else "Пойду",
-                        onClick = { viewModel.toggleParticipation(event) },
+                        onClick = { if (joined) confirmLeave = true else viewModel.toggleParticipation(event) },
                         enabled = !state.loading,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -358,6 +374,15 @@ fun EventChatScreen(
 ) {
     var draft by rememberSaveable(event.id) { mutableStateOf("") }
     val listState = rememberLazyListState()
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    LaunchedEffect(owner, event.id) {
+        owner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+            while (true) {
+                viewModel.refreshChat(event.id)
+                kotlinx.coroutines.delay(5_000)
+            }
+        }
+    }
     LaunchedEffect(state.messages.size) {
         if (state.messages.isNotEmpty()) listState.animateScrollToItem(state.messages.lastIndex)
     }

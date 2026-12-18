@@ -135,6 +135,10 @@ class ApiIntegrationTest {
         assertEquals(HttpStatusCode.OK, eventChatResponse.status)
         val eventChat = eventChatResponse.body<EventChatDto>()
         assertEquals(2, eventChat.participantsCount)
+        val membersPath = "/api/v1/events/${event.id}/participants"
+        val members = client.get(membersPath) { bearer(first.token) }.body<List<ParticipantDto>>()
+        assertEquals(setOf(first.user.id, second.user.id), members.map { it.id }.toSet())
+        assertEquals(HttpStatusCode.Forbidden, client.get(membersPath) { bearer(third.token) }.status)
         assertEquals(
             HttpStatusCode.Forbidden,
             client.get("/api/v1/events/${event.id}/chat") { bearer(third.token) }.status,

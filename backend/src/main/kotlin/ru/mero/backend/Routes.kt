@@ -253,6 +253,10 @@ private fun Route.eventRoutes(
                 reviewService.upsert(parseUuid(call.parameters["id"]!!), parseUuid(user.id), call.receive()),
             )
         }
+        get("/{id}/participants") {
+            val user = jwtService.currentUser(call.principal())
+            call.respond(eventChatService.participants(parseUuid(call.parameters["id"]!!), parseUuid(user.id)))
+        }
         get("/{id}/chat") {
             val user = jwtService.currentUser(call.principal())
             call.respond(eventChatService.open(parseUuid(call.parameters["id"]!!), parseUuid(user.id)))

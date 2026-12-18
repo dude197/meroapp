@@ -8,6 +8,24 @@ import java.time.Instant
 import java.util.UUID
 
 class EventChatService(private val chatService: ChatService) {
+    suspend fun participants(eventId: UUID, userId: UUID): List<ParticipantDto> = dbQuery {
+        chatService.requireEventAccess(eventId, userId)
+        (EventParticipants innerJoin Users)
+            .select(Users.id, Users.firstName, Users.lastName, Users.avatar)
+            .where {
+                (EventParticipants.eventId eq eventId) and EventParticipants.leftAt.isNull() and
+                    (Users.isActive eq true) and (Users.isBanned eq false) and (Users.isVisible eq true)
+            }
+            .orderBy(EventParticipants.createdAt)
+            .map { row ->
+                ParticipantDto(
+                    row[Users.id].toString(),
+                    listOf(row[Users.firstName], row[Users.lastName]).joinToString(" ").trim(),
+                    row[Users.avatar],
+                )
+            }
+    }
+
     suspend fun open(eventId: UUID, userId: UUID): EventChatDto = dbQuery {
         val event = Events.selectAll().where { Events.id eq eventId }.singleOrNull()
             ?: notFound("Событие не найдено")

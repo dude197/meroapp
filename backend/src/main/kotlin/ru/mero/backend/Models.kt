@@ -185,7 +185,11 @@ data class EventDto(
     val moderationComment: String? = null,
     val moderatedBy: String? = null,
     val moderatedAt: String? = null,
+    val externalUrl: String? = null,
 )
+
+@Serializable
+data class ParticipantDto(val id: String, val name: String, val avatar: String)
 
 @Serializable
 data class CreateChatRequest(val userId: String)

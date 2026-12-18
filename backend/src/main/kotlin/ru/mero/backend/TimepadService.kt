@@ -117,7 +117,7 @@ class TimepadService(
                 "cities" to city,
                 "starts_at_min" to DateTimeFormatter.ISO_OFFSET_DATE_TIME.format(startMin),
                 "starts_at_max" to DateTimeFormatter.ISO_OFFSET_DATE_TIME.format(startMax),
-                "fields" to "id,name,description_short,starts_at,ends_at,location,categories,min_price,is_free,poster_image",
+                "fields" to "id,url,name,description_short,starts_at,ends_at,location,categories,min_price,is_free,poster_image",
             ).toQueryString()
             val request = HttpRequest.newBuilder(URI.create("https://api.timepad.ru/v1/events?$query"))
                 .timeout(Duration.ofSeconds(15))
@@ -304,6 +304,7 @@ class TimepadService(
         } ?: ("Событие" to "event")
         return RawEvent(
             id = id,
+            url = url,
             title = cleanText(name).ifBlank { "Событие" },
             description = description_short?.let { cleanText(it) }?.takeIf { it.isNotBlank() }?.take(300),
             emoji = category.second,
@@ -324,6 +325,7 @@ class TimepadService(
         val minutesUntilStart = Duration.between(now, startAt).toMinutes()
         return EventDto(
             id = "tp_$id",
+            externalUrl = url,
             title = title,
             description = description,
             emoji = emoji,
@@ -388,6 +390,7 @@ class TimepadService(
 
     private data class RawEvent(
         val id: Long,
+        val url: String?,
         val title: String,
         val description: String?,
         val emoji: String,
@@ -441,6 +444,7 @@ private data class TimepadResponse(val total: Int = 0, val values: List<TimepadR
 @Serializable
 private data class TimepadRawEvent(
     val id: Long,
+    val url: String? = null,
     val name: String = "Событие",
     val description_short: String? = null,
     val starts_at: String,

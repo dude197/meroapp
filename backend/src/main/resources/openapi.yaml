@@ -383,6 +383,27 @@ paths:
       responses:
         '204': {description: Запись отменена}
         '404': {$ref: '#/components/responses/NotFound'}
+  /api/v1/events/{id}/participants:
+    get:
+      tags: [Events]
+      summary: Видимые участники события для пользователей с доступом к его чату
+      parameters:
+        - {$ref: '#/components/parameters/EventId'}
+      responses:
+        '200':
+          description: Имена и аватары участников
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [id, name, avatar]
+                  properties:
+                    id: {type: string}
+                    name: {type: string}
+                    avatar: {type: string}
+        '403': {$ref: '#/components/responses/Forbidden'}
   /api/v1/events/{id}/chat:
     get:
       tags: [Chats]
@@ -986,6 +1007,7 @@ components:
             id: {type: string}
             createdByAdminId: {type: string}
             currentParticipants: {type: integer}
+            externalUrl: {type: string, nullable: true}
             createdAt: {type: string, format: date-time}
             moderationStatus: {$ref: '#/components/schemas/ModerationStatus'}
             moderationComment: {type: string, nullable: true}

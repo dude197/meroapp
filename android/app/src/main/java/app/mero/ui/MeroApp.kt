@@ -149,6 +149,7 @@ private fun MainContent(viewModel: MeroViewModel, state: MeroUiState) {
                 modifier = Modifier.padding(padding),
             )
             tab == MeroTab.MAP -> MapScreen(
+                city = state.user?.city,
                 events = state.events,
                 location = state.userLocation,
                 locationEnabled = state.locationEnabled,

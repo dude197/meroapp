@@ -114,6 +114,7 @@ private val MoscowFallback = GeoPoint(55.7522, 37.6156)
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MapScreen(
+    city: String?,
     events: List<Event>,
     location: UserLocation?,
     locationEnabled: Boolean,
@@ -164,6 +165,34 @@ fun MapScreen(
         (if (selectedDate != "Все") 1 else 0) +
         (if (distanceEnabled) 1 else 0) +
         (if (freeOnly) 1 else 0)
+    val cityName = city?.trim().orEmpty()
+    val cityEvent = events.firstOrNull { it.city.equals(cityName, ignoreCase = true) }
+    LaunchedEffect(cityName, cityEvent?.id, locationAvailable, mapView, followLocation) {
+        val map = mapView ?: return@LaunchedEffect
+        if (!followLocation || locationAvailable != false || cityName.isBlank()) return@LaunchedEffect
+        val center = when {
+            cityName.equals("Москва", ignoreCase = true) -> MoscowFallback
+            cityEvent != null -> GeoPoint(cityEvent.lat, cityEvent.lng)
+            else -> kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                try {
+                    @Suppress("DEPRECATION")
+                    android.location.Geocoder(context).getFromLocationName(cityName, 1)
+                        ?.firstOrNull()?.let { GeoPoint(it.latitude, it.longitude) }
+                } catch (_: java.io.IOException) {
+                    null
+                } catch (_: IllegalArgumentException) {
+                    null
+                }
+            }
+        } ?: return@LaunchedEffect
+        if (followLocation && locationAvailable == false) {
+            displayedLocation = center
+            cameraLat = center.latitude
+            cameraLng = center.longitude
+            map.controller.animateTo(center)
+        }
+    }
+
     val locationPermissions = remember {
         arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
     }
@@ -534,6 +563,7 @@ fun MapScreen(
 
     if (showFilters) {
         ModalBottomSheet(onDismissRequest = { showFilters = false }, containerColor = MeroColors.Background) {
+            DarkSheetSystemBars()
             Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(

@@ -12,10 +12,16 @@ import org.osmdroid.util.GeoPoint
 import org.osmdroid.views.MapView
 
 class CalloutController(
-    private val mapView: MapView,
+    private val mapView: View,
     private val callout: View,
     private val density: Float,
+    private val zoom: () -> Double,
+    private val project: (GeoPoint) -> android.graphics.Point,
 ) {
+    constructor(map: MapView, callout: View, density: Float) : this(
+        map, callout, density, { map.zoomLevelDouble }, { map.projection.toPixels(it, null) },
+    )
+
     private var event: Event? = null
     private var topInset = 0f
     private var bottomInset = 0f
@@ -65,8 +71,8 @@ class CalloutController(
             callout.layoutParams = callout.layoutParams.apply { width = availableWidth }
             callout.requestLayout()
         }
-        val point = mapView.projection.toPixels(GeoPoint(current.lat, current.lng), null)
-        val markerRadius = MarkerSizes.base(mapView.zoomLevelDouble) * density / 2
+        val point = project(GeoPoint(current.lat, current.lng))
+        val markerRadius = MarkerSizes.base(zoom()) * density / 2
         val horizontal = point.x - callout.width / 2f
         val maxX = (mapView.width - callout.width - 8 * density).coerceAtLeast(8 * density)
         callout.translationX = horizontal.coerceIn(8 * density, maxX)

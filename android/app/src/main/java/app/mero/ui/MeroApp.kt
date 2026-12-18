@@ -90,6 +90,8 @@ private fun MeroSplashScreen() {
 
 @Composable
 private fun MainContent(viewModel: MeroViewModel, state: MeroUiState) {
+    val prefs = androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("mero_settings", android.content.Context.MODE_PRIVATE)
+    var vectorEnabled by remember { mutableStateOf(prefs.getBoolean("vector_map", true)) }
     var tab by rememberSaveable { mutableStateOf(MeroTab.MAP) }
     var profileDestination by rememberSaveable { mutableStateOf(ProfileDestination.NONE) }
     val snackbar = remember { SnackbarHostState() }
@@ -149,6 +151,11 @@ private fun MainContent(viewModel: MeroViewModel, state: MeroUiState) {
                 modifier = Modifier.padding(padding),
             )
             profileDestination == ProfileDestination.SETTINGS -> SettingsScreen(
+                vectorEnabled = vectorEnabled,
+                onVectorEnabledChange = {
+                    vectorEnabled = it
+                    prefs.edit().putBoolean("vector_map", it).apply()
+                },
                 onBack = { profileDestination = ProfileDestination.NONE },
                 onLogout = viewModel::logout,
                 locationEnabled = state.locationEnabled,
@@ -157,6 +164,7 @@ private fun MainContent(viewModel: MeroViewModel, state: MeroUiState) {
             )
             tab == MeroTab.MAP -> screens.SaveableStateProvider("map") {
                 MapScreen(
+                    vectorEnabled = vectorEnabled,
                     city = state.user?.city,
                     updating = state.loadingEvents || state.loadingTimepad,
                     loadFailed = state.eventsFailed,

@@ -116,7 +116,7 @@ fun EventListScreen(
     Column(modifier.fillMaxSize().background(MeroColors.Background)) {
         if (onBack != null) ScreenHeader(title, onBack) else {
             Column(Modifier.padding(18.dp)) {
-                Text(title, style = MeroType.EventTitle)
+                Text(title, style = MeroType.EventTitle, color = MeroColors.Text)
                 Text(eventCountLabel(events.size), style = MeroType.Meta, color = MeroColors.SecondaryText)
             }
         }
@@ -291,6 +291,8 @@ private fun ProfileRow(@DrawableRes icon: Int, title: String, onClick: () -> Uni
 
 @Composable
 fun SettingsScreen(
+    vectorEnabled: Boolean,
+    onVectorEnabledChange: (Boolean) -> Unit,
     onBack: () -> Unit,
     onLogout: () -> Unit,
     locationEnabled: Boolean,
@@ -299,6 +301,8 @@ fun SettingsScreen(
 ) {
     Column(modifier.fillMaxSize().background(MeroColors.Background).verticalScroll(rememberScrollState())) {
         ScreenHeader("Настройки", onBack)
+        SettingSwitchRow("Векторная карта", "MapLibre · OpenFreeMap", vectorEnabled, onVectorEnabledChange)
+        MeroDividerLine()
         SettingSwitchRow("Геолокация", "Показывать события рядом", locationEnabled, onLocationEnabledChange)
         MeroDividerLine()
         Spacer(Modifier.height(24.dp))

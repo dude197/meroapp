@@ -38,7 +38,7 @@ class EventsOverlay(private val context: Context) : Overlay() {
     private var selectedId: String? = null
     private var userPoint: GeoPoint? = null
     private var locationFallback = true
-    private var map: MapView? = null
+    private var map: android.view.View? = null
     private var paused = false
     private var interacting = false
     private var pulsePhase = 0f
@@ -75,9 +75,11 @@ class EventsOverlay(private val context: Context) : Overlay() {
         updateAnimationState()
     }
 
+    fun attachCanvas(view: android.view.View) { map = view }
+
     fun detach() {
         animator.cancel()
-        map?.overlays?.remove(this)
+        (map as? MapView)?.overlays?.remove(this)
         map = null
         iconCache.clear()
     }
@@ -138,10 +140,16 @@ class EventsOverlay(private val context: Context) : Overlay() {
     override fun draw(canvas: Canvas, mapView: MapView, shadow: Boolean) {
         if (shadow) return
         val projection = mapView.projection
+        render(canvas, mapView.width, mapView.height, mapView.zoomLevelDouble, projection.worldMapSize / density) {
+            projection.toPixels(it, null)
+        }
+    }
+
+    fun render(canvas: Canvas, width: Int, height: Int, currentZoom: Double, world: Double,
+               project: (GeoPoint) -> android.graphics.Point) {
         // Tile source changes can change the projection even at the same zoom level.
-        val world = projection.worldMapSize / density
-        if (lastWorld != world || zoom != mapView.zoomLevelDouble) {
-            zoom = mapView.zoomLevelDouble
+        if (lastWorld != world || zoom != currentZoom) {
+            zoom = currentZoom
             lastWorld = world
             val selectedEvent = events.firstOrNull { it.id == selectedId }
             orderedItems = sortItems(EventClusterer.arrange(places, zoom, selectedEvent, world))
@@ -151,21 +159,21 @@ class EventsOverlay(private val context: Context) : Overlay() {
         val lift = radius + 6f * density
         hitBoxes.clear()
         if (!locationFallback) userPoint?.let {
-            val point = projection.toPixels(it, null)
+            val point = project(it)
             drawUser(canvas, point.x.toFloat(), point.y.toFloat())
         }
         val selected = selectedId?.let { id ->
             orderedItems.filterIsInstance<DisplayItem.Single>().firstOrNull { it.event.id == id }
-                ?.let { projection.toPixels(it.center(), null) }
+                ?.let { project(it.center()) }
         }
         for (item in orderedItems) {
-            val point = projection.toPixels(item.center(), null)
+            val point = project(item.center())
             val x = point.x.toFloat()
             val y = point.y - lift
             val chosen = item is DisplayItem.Single && item.event.id == selectedId
             if (selected != null && !chosen &&
                 Math.hypot((point.x - selected.x).toDouble(), (point.y - selected.y).toDouble()) < radius * 2 + 10 * density) continue
-            if (x < radius || x > mapView.width - radius || y - radius < topInset || y + lift > mapView.height - bottomInset) continue
+            if (x < radius || x > width - radius || y - radius < topInset || y + lift > height - bottomInset) continue
             when (item) {
                 is DisplayItem.Single -> drawPin(canvas, x, y, radius, item.event, chosen)
                 is DisplayItem.Cluster -> drawCount(canvas, x, y, radius, item.events)
@@ -252,12 +260,16 @@ class EventsOverlay(private val context: Context) : Overlay() {
     }
 
     override fun onSingleTapConfirmed(event: MotionEvent, mapView: MapView): Boolean {
+        return tap(event.x, event.y)
+    }
+
+    fun tap(x: Float, y: Float): Boolean {
         val hit = hitBoxes.minByOrNull {
-            val dx = event.x - it.x
-            val dy = event.y - it.y
+            val dx = x - it.x
+            val dy = y - it.y
             dx * dx + dy * dy
         }
-        if (hit != null && Math.hypot((event.x - hit.x).toDouble(), (event.y - hit.y).toDouble()) <= hit.radius) {
+        if (hit != null && Math.hypot((x - hit.x).toDouble(), (y - hit.y).toDouble()) <= hit.radius) {
             when (val item = hit.item) {
                 is DisplayItem.Cluster -> onClusterZoom?.invoke(item.center())
                 is DisplayItem.Multi -> onMultiTap?.invoke(item.events)
@@ -266,13 +278,13 @@ class EventsOverlay(private val context: Context) : Overlay() {
                     else onEventTap?.invoke(item.event)
                 }
             }
-            mapView.postInvalidate()
+            map?.postInvalidate()
             return true
         }
         if (selectedId != null) {
             select(null)
             onEmptyTap?.invoke()
-            mapView.postInvalidate()
+            map?.postInvalidate()
         }
         return false
     }

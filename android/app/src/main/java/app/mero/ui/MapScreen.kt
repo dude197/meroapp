@@ -73,6 +73,7 @@ import app.mero.model.Event
 import app.mero.ui.theme.MeroColors
 import app.mero.ui.map.CalloutController
 import app.mero.ui.map.EventsOverlay
+import app.mero.ui.map.VectorMapView
 import app.mero.ui.map.TilePrefetcher
 import app.mero.ui.map.distanceMeters
 import app.mero.ui.theme.MeroType
@@ -107,6 +108,7 @@ private val MoscowFallback = GeoPoint(55.7522, 37.6156)
 
 @Composable
 fun MapScreen(
+    vectorEnabled: Boolean,
     city: String?,
     updating: Boolean,
     loadFailed: Boolean,
@@ -128,6 +130,10 @@ fun MapScreen(
     var cameraLng by rememberSaveable { mutableStateOf(MoscowFallback.longitude) }
     var cameraZoom by rememberSaveable { mutableStateOf(13.0) }
     var mapView by remember { mutableStateOf<MapView?>(null) }
+    var vectorView by remember { mutableStateOf<VectorMapView?>(null) }
+    fun moveCamera(point: GeoPoint) {
+        if (vectorEnabled) vectorView?.moveTo(point) else mapView?.controller?.animateTo(point)
+    }
     var followLocation by rememberSaveable { mutableStateOf(true) }
     var nearbyExpanded by rememberSaveable { mutableStateOf(false) }
     var bottomPanelHeight by remember { mutableIntStateOf(0) }
@@ -143,8 +149,8 @@ fun MapScreen(
     val activeFilterCount = filters.count
     val cityName = city?.trim().orEmpty()
     val cityEvent = events.firstOrNull { it.city.equals(cityName, ignoreCase = true) }
-    LaunchedEffect(cityName, cityEvent?.id, locationAvailable, mapView, followLocation) {
-        val map = mapView ?: return@LaunchedEffect
+    LaunchedEffect(cityName, cityEvent?.id, locationAvailable, mapView, vectorView, followLocation) {
+        if (mapView == null && vectorView == null) return@LaunchedEffect
         if (!followLocation || locationAvailable != false || cityName.isBlank()) return@LaunchedEffect
         val center = when {
             cityName.equals("Москва", ignoreCase = true) -> MoscowFallback
@@ -165,7 +171,7 @@ fun MapScreen(
             displayedLocation = center
             cameraLat = center.latitude
             cameraLng = center.longitude
-            map.controller.animateTo(center)
+            moveCamera(center)
         }
     }
 
@@ -184,7 +190,7 @@ fun MapScreen(
                 displayedLocation = point
                 locationAvailable = true
                 onLocationChange(point.latitude, point.longitude)
-                if (followLocation) mapView?.controller?.animateTo(point)
+                if (followLocation) moveCamera(point)
             },
             onUnavailable = { locationAvailable = false },
         )
@@ -238,8 +244,8 @@ fun MapScreen(
             locationController.stop()
         }
     }
-    LaunchedEffect(Unit) {
-        useOsmFallback = withContext(Dispatchers.IO) { cartoRequiresApiKey() }
+    LaunchedEffect(vectorEnabled) {
+        if (!vectorEnabled) useOsmFallback = withContext(Dispatchers.IO) { cartoRequiresApiKey() }
     }
     DisposableEffect(context) {
         val manager = context.getSystemService(ConnectivityManager::class.java)
@@ -262,7 +268,24 @@ fun MapScreen(
         modifier = modifier.fillMaxSize().clipToBounds().background(MeroColors.Background),
     ) {
         val compactHeight = maxHeight < 500.dp
-        AndroidView(
+        if (vectorEnabled) AndroidView(
+            modifier = Modifier.fillMaxSize(),
+            factory = { viewContext ->
+                VectorMapView(
+                    viewContext, lifecycleOwner, GeoPoint(cameraLat, cameraLng), cameraZoom,
+                    onGesture = { followLocation = false },
+                    onCamera = { lat, lng, zoom ->
+                        cameraLat = lat
+                        cameraLng = lng
+                        cameraZoom = zoom
+                    },
+                    onSelect = onSelect,
+                    onGroup = { group -> EventListBottomSheetDialogFragment.show(activity, group.map { it.id }) },
+                ).also { vectorView = it }
+            },
+            update = { it.update(filtered, topOverlayHeight, bottomPanelHeight, displayedLocation, locationAvailable != true) },
+            onRelease = { it.dispose() },
+        ) else AndroidView(
             modifier = Modifier.fillMaxSize(),
             factory = { viewContext ->
                 val cacheRoot = File(viewContext.cacheDir, "osmdroid").apply { mkdirs() }
@@ -440,7 +463,7 @@ fun MapScreen(
                     }
                 ) {
                     if (locationAvailable == true) {
-                        mapView?.controller?.animateTo(displayedLocation)
+                        moveCamera(displayedLocation)
                     } else {
                         locationAvailable = null
                         locationController.retry()
@@ -574,7 +597,7 @@ fun MapScreen(
             if (it.count > 0) it.applyTo(events, location).singleOrNull()?.let { event ->
                 followLocation = false
                 nearbyExpanded = false
-                mapView?.controller?.animateTo(GeoPoint(event.lat, event.lng))
+                moveCamera(GeoPoint(event.lat, event.lng))
             }
         }
     }

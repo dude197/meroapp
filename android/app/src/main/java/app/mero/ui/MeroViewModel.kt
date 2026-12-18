@@ -6,6 +6,8 @@ import androidx.lifecycle.viewModelScope
 import app.mero.api.ApiException
 import app.mero.api.MeroApi
 import app.mero.data.SessionStore
+import app.mero.data.TimepadCache
+import app.mero.data.TimepadSnapshot
 import app.mero.model.AppNotification
 import app.mero.model.Event
 import app.mero.model.Message
@@ -24,6 +26,7 @@ data class MeroUiState(
     val loadingEvents: Boolean = false,
     val loadingTimepad: Boolean = false,
     val eventsFailed: Boolean = false,
+    val timepadNotice: String? = null,
     val selectedEvent: Event? = null,
     val joinedEvents: List<Event> = emptyList(),
     val favoriteEvents: List<Event> = emptyList(),
@@ -43,6 +46,7 @@ data class MeroUiState(
 class MeroViewModel(application: Application) : AndroidViewModel(application) {
     private val api = MeroApi()
     private val store = SessionStore(application)
+    private val feed = TimepadCache(java.io.File(application.cacheDir, "timepad-events.json"))
     private val _state = MutableStateFlow(MeroUiState())
     val state: StateFlow<MeroUiState> = _state.asStateFlow()
     private var sessionVersion = 0L
@@ -107,6 +111,16 @@ class MeroViewModel(application: Application) : AndroidViewModel(application) {
         if (_state.value.loadingEvents) return
         _state.value = _state.value.copy(loadingEvents = true, eventsFailed = false, error = null)
         viewModelScope.launch {
+            if (lastTimepadSuccessAt == 0L && !_state.value.loadingTimepad) {
+                val now = System.currentTimeMillis()
+                val saved = feed.read(now)
+                if (!isCurrent(token, version)) return@launch
+                if (saved != null && saved.events.isNotEmpty()) {
+                    val local = _state.value.events.filterNot { it.id.startsWith("tp_") }
+                    _state.value = _state.value.copy(events = local + saved.events)
+                    if (saved.fresh(now)) lastTimepadSuccessAt = saved.savedAt
+                }
+            }
             runCatching { api.events(token) }
                 .onSuccess { local ->
                     if (!isCurrent(token, version)) return@launch
@@ -136,14 +150,16 @@ class MeroViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun refreshTimepad(token: String, version: Long) {
         if (_state.value.loadingTimepad || System.currentTimeMillis() - lastTimepadSuccessAt < 30 * 60 * 1000L) return
-        _state.value = _state.value.copy(loadingTimepad = true)
+        _state.value = _state.value.copy(loadingTimepad = true, timepadNotice = null)
         viewModelScope.launch {
             runCatching { api.timepadEvents(token) }
                 .onSuccess { external ->
                     if (!isCurrent(token, version)) return@onSuccess
                     lastTimepadSuccessAt = System.currentTimeMillis()
                     val local = _state.value.events.filterNot { it.id.startsWith("tp_") }
-                    _state.value = _state.value.copy(events = local + external, loadingTimepad = false)
+                    val snapshot = TimepadSnapshot(lastTimepadSuccessAt, external).activeAt(lastTimepadSuccessAt)
+                    _state.value = _state.value.copy(events = local + snapshot.events, loadingTimepad = false)
+                    feed.save(snapshot)
                 }
                 .onFailure {
                     if (!isCurrent(token, version)) return@onFailure
@@ -152,8 +168,13 @@ class MeroViewModel(application: Application) : AndroidViewModel(application) {
                     } else {
                         _state.value = _state.value.copy(
                             loadingTimepad = false,
-                            eventsFailed = true,
-                            error = "Не удалось обновить события Timepad",
+                            timepadNotice = when {
+                                _state.value.events.any { event -> event.id.startsWith("tp_") } ->
+                                    "Показаны сохранённые события Timepad"
+                                it is ApiException && it.statusCode == 429 ->
+                                    "Лимит Timepad. Попробуйте позже"
+                                else -> "Timepad временно недоступен"
+                            },
                         )
                     }
                 }

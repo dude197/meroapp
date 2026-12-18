@@ -111,6 +111,7 @@ fun MapScreen(
     city: String?,
     updating: Boolean,
     loadFailed: Boolean,
+    timepadNotice: String?,
     events: List<Event>,
     location: UserLocation?,
     locationEnabled: Boolean,
@@ -536,10 +537,15 @@ fun MapScreen(
                     color = MeroColors.SecondaryText,
                     modifier = Modifier.padding(start = 16.dp, bottom = 12.dp),
                 )
+            } else if (timepadNotice != null && !loadFailed) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(timepadNotice, Modifier.weight(1f), style = MeroType.Meta, color = MeroColors.SecondaryText)
+                    MeroTextButton("Обновить", onRetry, MeroColors.Event)
+                }
             } else if (loadFailed) {
                 MeroTextButton("Повторить загрузку событий", onRetry)
             }
-            if (!compactHeight && nearbyExpanded && filtered.isEmpty() && !updating && !loadFailed) {
+            if (!compactHeight && nearbyExpanded && filtered.isEmpty() && !updating && !loadFailed && timepadNotice == null) {
                 Text(
                     "События не найдены. Измените поиск или фильтры.",
                     style = MeroType.Meta,

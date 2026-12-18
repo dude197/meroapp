@@ -160,6 +160,7 @@ private fun MainContent(viewModel: MeroViewModel, state: MeroUiState) {
                     city = state.user?.city,
                     updating = state.loadingEvents || state.loadingTimepad,
                     loadFailed = state.eventsFailed,
+                    timepadNotice = state.timepadNotice,
                     events = state.events,
                     location = state.userLocation,
                     locationEnabled = state.locationEnabled,

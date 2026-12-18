@@ -331,13 +331,8 @@ fun MapScreen(
                 }
                 map.tag = runtime
                 frame.addView(map, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-                frame.addView(
-                    calloutView,
-                    FrameLayout.LayoutParams(
-                        (230 * viewContext.resources.displayMetrics.density).toInt(),
-                        ViewGroup.LayoutParams.WRAP_CONTENT,
-                    ),
-                )
+                frame.addView(calloutView)
+                callout.onDismiss = { overlay.select(null) }
                 overlay.onEventTap = { event ->
                     overlay.select(event.id)
                     callout.show(event)
@@ -350,10 +345,7 @@ fun MapScreen(
                     map.controller.setZoom((map.zoomLevelDouble + 2.0).coerceAtMost(19.0))
                     map.controller.animateTo(center)
                 }
-                overlay.onEmptyTap = {
-                    runtime.overlay.select(null)
-                    callout.hide()
-                }
+                overlay.onEmptyTap = { callout.hide() }
                 callout.onOpen = onSelect
                 overlay.attach(map)
                 map.setOnTouchListener { _, motionEvent ->
@@ -718,7 +710,7 @@ private fun installMapListeners(
             val runtime = map.tag as? MapRuntime ?: return false
             runtime.cameraLat = map.mapCenter.latitude
             runtime.cameraLng = map.mapCenter.longitude
-            runtime.callout.reposition()
+            runtime.callout.hide()
             onViewportChanged()
             return true
         }
@@ -729,7 +721,7 @@ private fun installMapListeners(
                 if (runtime.detached) return@post
                 val zoom = map.zoomLevelDouble
                 saveZoom(zoom)
-                runtime.callout.reposition()
+                runtime.callout.hide()
                 onViewportChanged()
             }
             return true

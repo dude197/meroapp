@@ -2,6 +2,7 @@ package app.mero.ui.map
 
 import android.animation.ValueAnimator
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Path
@@ -38,7 +39,7 @@ class EventsOverlay(private val context: Context) : Overlay() {
     private var selectedId: String? = null
     private var userPoint: GeoPoint? = null
     private var locationFallback = true
-    private var map: android.view.View? = null
+    private var map: MapView? = null
     private var paused = false
     private var interacting = false
     private var pulsePhase = 0f
@@ -75,11 +76,9 @@ class EventsOverlay(private val context: Context) : Overlay() {
         updateAnimationState()
     }
 
-    fun attachCanvas(view: android.view.View) { map = view }
-
     fun detach() {
         animator.cancel()
-        (map as? MapView)?.overlays?.remove(this)
+        map?.overlays?.remove(this)
         map = null
         iconCache.clear()
     }
@@ -129,7 +128,7 @@ class EventsOverlay(private val context: Context) : Overlay() {
             it is DisplayItem.Single && (it.event.isHot || it.event.id in liveIds)
         }
         val userAnimation = userPoint != null && !locationFallback
-        val shouldRun = !paused && !interacting && (eventAnimations || userAnimation)
+        val shouldRun = map != null && !paused && !interacting && (eventAnimations || userAnimation)
         if (shouldRun) {
             if (!animator.isStarted) animator.start()
         } else {
@@ -145,8 +144,7 @@ class EventsOverlay(private val context: Context) : Overlay() {
         }
     }
 
-    fun render(canvas: Canvas, width: Int, height: Int, currentZoom: Double, world: Double,
-               project: (GeoPoint) -> android.graphics.Point) {
+    internal fun items(currentZoom: Double, world: Double): List<DisplayItem> {
         // Tile source changes can change the projection even at the same zoom level.
         if (lastWorld != world || zoom != currentZoom) {
             zoom = currentZoom
@@ -155,6 +153,39 @@ class EventsOverlay(private val context: Context) : Overlay() {
             orderedItems = sortItems(EventClusterer.arrange(places, zoom, selectedEvent, world))
             updateAnimationState()
         }
+        return orderedItems
+    }
+
+    internal fun spriteKey(item: DisplayItem): String {
+        val size = MarkerSizes.base(zoom)
+        if (item is DisplayItem.Single) {
+            val e = item.event
+            return "pin-$size-${categoryOf(e)}-${e.isHot}-${e.id in liveIds}-${e.id == selectedId}"
+        }
+        val group = if (item is DisplayItem.Multi) item.events else (item as DisplayItem.Cluster).events
+        return "count-$size-${group.size}-${group.any { it.id in liveIds }}"
+    }
+
+    internal fun sprite(item: DisplayItem): Bitmap {
+        val r = MarkerSizes.base(zoom) * density / 2f
+        val w = kotlin.math.ceil(r + 8 * density).toInt()
+        val h = kotlin.math.ceil(2 * r + 16 * density).toInt()
+        val bitmap = Bitmap.createBitmap(context.resources.displayMetrics, w * 2, h, Bitmap.Config.ARGB_8888)
+        drawItem(Canvas(bitmap), item, w.toFloat(), h - r - 10 * density, r)
+        return bitmap
+    }
+
+    private fun drawItem(canvas: Canvas, item: DisplayItem, x: Float, y: Float, radius: Float) {
+        when (item) {
+            is DisplayItem.Single -> drawPin(canvas, x, y, radius, item.event, item.event.id == selectedId)
+            is DisplayItem.Cluster -> drawCount(canvas, x, y, radius, item.events)
+            is DisplayItem.Multi -> drawCount(canvas, x, y, radius, item.events)
+        }
+    }
+
+    private fun render(canvas: Canvas, width: Int, height: Int, currentZoom: Double, world: Double,
+                       project: (GeoPoint) -> android.graphics.Point) {
+        items(currentZoom, world)
         val radius = MarkerSizes.base(zoom) * density / 2f
         val lift = radius + 6f * density
         hitBoxes.clear()
@@ -174,11 +205,7 @@ class EventsOverlay(private val context: Context) : Overlay() {
             if (selected != null && !chosen &&
                 Math.hypot((point.x - selected.x).toDouble(), (point.y - selected.y).toDouble()) < radius * 2 + 10 * density) continue
             if (x < radius || x > width - radius || y - radius < topInset || y + lift > height - bottomInset) continue
-            when (item) {
-                is DisplayItem.Single -> drawPin(canvas, x, y, radius, item.event, chosen)
-                is DisplayItem.Cluster -> drawCount(canvas, x, y, radius, item.events)
-                is DisplayItem.Multi -> drawCount(canvas, x, y, radius, item.events)
-            }
+            drawItem(canvas, item, x, y, radius)
             hitBoxes += HitBox(item, x, y, maxOf(24f * density, lift))
         }
     }
@@ -263,14 +290,21 @@ class EventsOverlay(private val context: Context) : Overlay() {
         return tap(event.x, event.y)
     }
 
-    fun tap(x: Float, y: Float): Boolean {
+    private fun tap(x: Float, y: Float): Boolean {
         val hit = hitBoxes.minByOrNull {
             val dx = x - it.x
             val dy = y - it.y
             dx * dx + dy * dy
         }
         if (hit != null && Math.hypot((x - hit.x).toDouble(), (y - hit.y).toDouble()) <= hit.radius) {
-            when (val item = hit.item) {
+            return activate(hit.item)
+        }
+        return activate(null)
+    }
+
+    internal fun activate(item: DisplayItem?): Boolean {
+        if (item != null) {
+            when (item) {
                 is DisplayItem.Cluster -> onClusterZoom?.invoke(item.center())
                 is DisplayItem.Multi -> onMultiTap?.invoke(item.events)
                 is DisplayItem.Single -> {

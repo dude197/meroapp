@@ -3,7 +3,11 @@ package app.mero.ui.map
 import android.view.View
 import android.widget.ImageView
 import android.widget.TextView
+import androidx.core.view.doOnLayout
 import app.mero.R
+import app.mero.ui.categoryIcons
+import app.mero.ui.categoryOf
+import app.mero.ui.eventPriceDetails
 import app.mero.model.Event
 import app.mero.ui.eventDateTime
 import app.mero.ui.posterUrl
@@ -27,7 +31,11 @@ class CalloutController(
     private var bottomInset = 0f
     var onOpen: ((Event) -> Unit)? = null
 
+    var onDismiss: (() -> Unit)? = null
+
     init {
+        callout.findViewById<View>(R.id.calloutCover).clipToOutline = true
+        callout.findViewById<View>(R.id.calloutClose).setOnClickListener { hide() }
         callout.visibility = View.GONE
         callout.setOnClickListener { event?.let { onOpen?.invoke(it) } }
     }
@@ -36,25 +44,24 @@ class CalloutController(
         event = value
         callout.findViewById<TextView>(R.id.calloutTitle).text = value.title
         callout.findViewById<TextView>(R.id.calloutTime).text = eventDateTime(value)
-        callout.findViewById<TextView>(R.id.calloutHot).visibility = if (value.isHot) View.VISIBLE else View.GONE
-        callout.findViewById<TextView>(R.id.calloutPrice).text = when {
-            value.isFree || value.price == 0.0 -> "Бесплатно"
-            value.price == null -> "Цена не указана"
-            else -> "${value.price.toInt()} ₽"
+        callout.findViewById<TextView>(R.id.calloutPrice).apply {
+            visibility = if (value.isFree || value.price != null) View.VISIBLE else View.GONE
+            text = if (value.price == 0.0) "Бесплатно" else eventPriceDetails(value)
         }
+        callout.findViewById<ImageView>(R.id.calloutCategory).setImageResource(categoryIcons.getValue(categoryOf(value)))
         callout.findViewById<ImageView>(R.id.calloutPhoto).load(posterUrl(value.photoUrl, thumbnail = true)) {
-            placeholder(R.drawable.bg_gradient_placeholder)
-            error(R.drawable.bg_gradient_placeholder)
             crossfade(true)
         }
         callout.visibility = View.VISIBLE
         callout.bringToFront()
-        callout.post { reposition() }
+        callout.doOnLayout { reposition() }
     }
 
     fun hide() {
+        if (event == null) return
         event = null
         callout.visibility = View.GONE
+        onDismiss?.invoke()
     }
 
     fun selectedEventId(): String? = event?.id

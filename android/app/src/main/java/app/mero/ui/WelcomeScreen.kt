@@ -9,14 +9,25 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -77,14 +88,52 @@ internal fun WelcomeScreen(onLogin: () -> Unit, onCreateAccount: () -> Unit) {
 @Composable
 private fun CityHeader(height: Dp, compact: Boolean) {
     Box(Modifier.fillMaxWidth().height(height)) {
-        Image(painterResource(R.drawable.map_dark), null, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
+        val map = painterResource(R.drawable.welcome_moscow)
+        Image(map, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
+        // Keep the streets crisp around the pins and soften only the lower edge.
+        if (android.os.Build.VERSION.SDK_INT >= 31) {
+            Image(map, null, Modifier.matchParentSize()
+                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                .drawWithCache {
+                    val fade = Brush.verticalGradient(
+                        0.49f to Color.Transparent, 0.65f to Color.Black.copy(alpha = 0.4f),
+                        0.79f to Color.Black,
+                    )
+                    onDrawWithContent {
+                        drawContent()
+                        drawRect(fade, blendMode = BlendMode.DstIn)
+                    }
+                }
+                .blur(13.dp).graphicsLayer { scaleX = 1.06f; scaleY = 1.06f },
+                contentScale = ContentScale.Crop)
+        }
         val dark = MeroColors.Background
         Box(Modifier.matchParentSize().background(Brush.verticalGradient(
-            0f to dark.copy(alpha = 0.85f),
-            0.36f to dark.copy(alpha = 0.22f),
-            0.62f to dark.copy(alpha = 0.38f),
+            0f to dark.copy(alpha = 0.84f),
+            0.34f to dark.copy(alpha = 0.06f),
+            0.56f to dark.copy(alpha = 0.1f),
+            0.72f to dark.copy(alpha = 0.38f),
+            0.88f to dark.copy(alpha = 0.86f),
             1f to dark,
         )))
+        Canvas(Modifier.matchParentSize()) {
+            val w = size.width
+            val h = size.height
+            val glass = Path().apply {
+                moveTo(0f, h * 0.71f)
+                cubicTo(w * 0.32f, h * 0.86f, w * 0.59f, h * 0.59f, w, h * 0.7f)
+            }
+            drawPath(glass, Brush.horizontalGradient(
+                0f to Color.Transparent, 0.18f to Color.White.copy(alpha = 0.13f),
+                0.46f to Color.Transparent, 0.82f to Color.White.copy(alpha = 0.17f), 1f to Color.Transparent,
+            ), style = Stroke(0.8.dp.toPx()))
+            glass.lineTo(w, h)
+            glass.lineTo(0f, h)
+            glass.close()
+            drawPath(glass, Brush.verticalGradient(
+                0.65f to Color(0x169DB7D8), 0.85f to Color(0x069DB7D8), 1f to Color.Transparent,
+            ))
+        }
         if (!compact) {
             EventPin(R.drawable.ic_art, 40.dp, Modifier.align(Alignment.CenterStart)
                 .fillMaxWidth(0.38f).offset(y = height * 0.08f))
@@ -93,6 +142,36 @@ private fun CityHeader(height: Dp, compact: Boolean) {
         }
         EventPin(R.drawable.ic_concert, if (compact) 40.dp else 54.dp,
             Modifier.align(Alignment.Center).offset(y = if (compact) 8.dp else height * -0.12f), featured = true)
+        MapCredits(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(end = 4.dp))
+    }
+}
+
+@Composable
+private fun MapCredits(modifier: Modifier) {
+    var expanded by remember { mutableStateOf(false) }
+    val links = remember {
+        listOf(
+            "OpenFreeMap" to "https://openfreemap.org/",
+            "© OpenMapTiles" to "https://openmaptiles.org/",
+            "© OpenStreetMap" to "https://www.openstreetmap.org/copyright",
+        )
+    }
+    val browser = LocalUriHandler.current
+    Box(modifier) {
+        IconButton(onClick = { expanded = true }) {
+            Icon(painterResource(R.drawable.ic_map_info), "Источники карты", Modifier.size(18.dp),
+                tint = MeroColors.Text.copy(alpha = 0.65f))
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false },
+            containerColor = MeroColors.Surface) {
+            links.forEach { (label, url) ->
+                DropdownMenuItem(text = { Text(label, style = MeroType.ListTitle, color = MeroColors.Text) },
+                    onClick = {
+                        expanded = false
+                        browser.openUri(url)
+                    })
+            }
+        }
     }
 }
 

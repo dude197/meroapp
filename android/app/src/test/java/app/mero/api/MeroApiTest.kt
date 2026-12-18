@@ -8,6 +8,29 @@ import org.junit.Test
 
 class MeroApiTest {
     @Test
+    fun recoveryUsesPhoneCodeAndNewPassword() = runTest {
+        val server = MockWebServer()
+        server.enqueue(MockResponse().setHeader("Content-Type", "application/json").setBody("""{"message":"ok"}"""))
+        server.enqueue(MockResponse().setResponseCode(204))
+        server.start()
+        val api = MeroApi(server.url("/api/v1").toString())
+        try {
+            api.requestPasswordReset("+79991234567")
+            val request = server.takeRequest()
+            assertEquals("/api/v1/auth/forgot-password", request.path)
+            assertEquals("""{"phone":"+79991234567"}""", request.body.readUtf8())
+            api.resetPassword("+79991234567", "012345", "new-pass")
+            val reset = server.takeRequest()
+            assertEquals("/api/v1/auth/reset-password", reset.path)
+            assertEquals("""{"phone":"+79991234567","code":"012345","newPassword":"new-pass"}""", reset.body.readUtf8())
+        } finally {
+            api.close()
+            server.shutdown()
+        }
+    }
+
+
+    @Test
     fun loginAndEventsUseBackendContract() = runTest {
         val server = MockWebServer()
         server.enqueue(

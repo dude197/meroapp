@@ -50,6 +50,7 @@ fun RegistrationScreen(
     viewModel: MeroViewModel,
     state: MeroUiState,
     onBack: () -> Unit,
+    onLogin: () -> Unit,
 ) {
     var step by rememberSaveable { mutableIntStateOf(1) }
     var firstName by rememberSaveable { mutableStateOf("") }
@@ -63,6 +64,7 @@ fun RegistrationScreen(
 
     val navigateBack: () -> Unit = {
         if (step > 1) {
+            viewModel.clearError()
             step--
             validationMessage = null
         } else {
@@ -76,7 +78,7 @@ fun RegistrationScreen(
             1 -> if (firstName.isBlank()) "Введите имя" else null
             2 -> when {
                 !isValidRegistrationAge(age) -> "Возраст должен быть от 14 до 120 лет"
-                !isValidRegistrationPhone(phone) -> "Введите 10 цифр номера после +7"
+                !isValidRegistrationPhone(phone) -> "Введите 10 цифр или полный номер с +7 или 8"
                 else -> null
             }
             else -> when {
@@ -131,7 +133,7 @@ fun RegistrationScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                MeroWordmark(maxSize = 64.sp)
+                MeroWordmark(maxSize = 36.sp)
                 Text(
                     text = "Шаг $step из 3",
                     style = MeroType.Caption,
@@ -204,17 +206,10 @@ fun RegistrationScreen(
                             label = "Возраст",
                             keyboardType = KeyboardType.Number,
                         )
-                        AuthField(
-                            value = phone,
-                            onChange = {
-                                phone = it.filter { char -> char.isDigit() }.take(10)
-                                validationMessage = null
-                            },
-                            label = "Телефон",
-                            keyboardType = KeyboardType.Phone,
-                            prefix = { Text("+7", color = MeroColors.Text) },
-                            visualTransformation = RegistrationPhoneVisualTransformation,
-                        )
+                        PhoneField(phone) {
+                            phone = it
+                            validationMessage = null
+                        }
                     }
                     else -> {
                         PasswordField(password, { password = it; validationMessage = null }, ImeAction.Next)
@@ -239,7 +234,7 @@ fun RegistrationScreen(
                                 step++
                                 validationMessage = null
                             } else {
-                                viewModel.register("+7$phone", password, firstName, lastName, city, age.toIntOrNull())
+                                viewModel.register(normalizePhone(phone) ?: return@MeroPrimaryButton, password, firstName, lastName, city, age.toIntOrNull())
                             }
                         }
                     },
@@ -248,7 +243,7 @@ fun RegistrationScreen(
                 )
                 MeroTextButton(
                     text = "Уже есть аккаунт? Войти",
-                    onClick = onBack,
+                    onClick = onLogin,
                     color = MeroColors.Event,
                 )
                 Spacer(Modifier.height(8.dp))
@@ -287,7 +282,15 @@ internal fun formatRegistrationPhone(raw: String): String = buildString {
 internal fun isValidRegistrationAge(raw: String): Boolean =
     raw.toIntOrNull()?.let { it in 14..120 } == true
 
-internal fun isValidRegistrationPhone(raw: String): Boolean {
-    val digits = raw.filter { it.isDigit() }
-    return digits.length == 10 || digits.length == 11 && (digits.startsWith("7") || digits.startsWith("8"))
+internal fun normalizePhone(raw: String): String? {
+    val compact = raw.filterNot { it.isWhitespace() || it in "()-" }
+    val local = when {
+        compact.startsWith("+7") && compact.length == 12 -> compact.drop(2)
+        compact.length == 11 && compact.first() in "78" -> compact.drop(1)
+        compact.length == 10 -> compact
+        else -> return null
+    }
+    return if (local.all { it in '0'..'9' }) "+7$local" else null
 }
+
+internal fun isValidRegistrationPhone(raw: String): Boolean = normalizePhone(raw) != null

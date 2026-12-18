@@ -47,6 +47,17 @@ class MeroApi(private val baseUrl: String = BuildConfig.API_BASE_URL) {
         LoginRequest(phone, password),
     )
 
+    suspend fun requestPasswordReset(phone: String) {
+        post<Map<String, String>, Unit>("/auth/forgot-password", mapOf("phone" to phone))
+    }
+
+    suspend fun resetPassword(phone: String, code: String, newPassword: String) {
+        post<Map<String, String>, Unit>(
+            "/auth/reset-password",
+            mapOf("phone" to phone, "code" to code, "newPassword" to newPassword),
+        )
+    }
+
     suspend fun register(
         phone: String,
         password: String,
@@ -111,7 +122,7 @@ class MeroApi(private val baseUrl: String = BuildConfig.API_BASE_URL) {
         client.post("$baseUrl/auth/logout") { bearer(token) }.parse<Unit>()
     }
 
-    private suspend inline fun <reified T> post(path: String, body: T): AuthResponse =
+    private suspend inline fun <reified T, reified R> post(path: String, body: T): R =
         client.post("$baseUrl$path") {
             contentType(ContentType.Application.Json)
             setBody(body)

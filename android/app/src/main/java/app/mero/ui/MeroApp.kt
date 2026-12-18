@@ -48,10 +48,16 @@ fun MeroApp(viewModel: MeroViewModel = viewModel()) {
 private fun AuthContent(viewModel: MeroViewModel, state: MeroUiState) {
     var showRegistration by rememberSaveable { mutableStateOf(false) }
 
+    var openLogin by rememberSaveable { mutableStateOf(false) }
     if (showRegistration) {
         RegistrationScreen(
             viewModel = viewModel,
             state = state,
+            onLogin = {
+                viewModel.clearError()
+                openLogin = true
+                showRegistration = false
+            },
             onBack = {
                 viewModel.clearError()
                 showRegistration = false
@@ -61,7 +67,9 @@ private fun AuthContent(viewModel: MeroViewModel, state: MeroUiState) {
         LoginScreen(
             viewModel = viewModel,
             state = state,
+            initialLogin = openLogin,
             onCreateAccount = {
+                openLogin = false
                 viewModel.clearError()
                 showRegistration = true
             },

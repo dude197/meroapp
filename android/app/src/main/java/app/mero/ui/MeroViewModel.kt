@@ -57,6 +57,11 @@ class MeroViewModel(application: Application) : AndroidViewModel(application) {
         api.login(phone.trim(), password)
     }
 
+    suspend fun requestPasswordReset(phone: String) = api.requestPasswordReset(phone)
+
+    suspend fun resetPassword(phone: String, code: String, password: String) =
+        api.resetPassword(phone, code, password)
+
     fun register(
         phone: String,
         password: String,

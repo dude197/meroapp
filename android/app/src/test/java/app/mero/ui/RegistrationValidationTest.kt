@@ -54,4 +54,13 @@ class RegistrationValidationTest {
         assertFalse(isValidRegistrationAge(""))
         assertFalse(isValidRegistrationAge("abc"))
     }
+
+    @Test
+    fun fullPhoneKeepsLastDigitAndRejectsExtraDigits() {
+        assertEquals("+79991234567", normalizePhone("89991234567"))
+        assertEquals("+79991234567", normalizePhone("+7 (999) 123-45-67"))
+        assertEquals("+79991234567", normalizePhone("9991234567"))
+        assertFalse(isValidRegistrationPhone("899912345678"))
+        assertFalse(isValidRegistrationPhone("+7999123456"))
+    }
 }

@@ -441,3 +441,20 @@ fun MeroBottomBar(current: MeroTab, onSelect: (MeroTab) -> Unit) {
         }
     }
 }
+
+@Composable
+internal fun DarkSheetSystemBars() {
+    val view = androidx.compose.ui.platform.LocalView.current
+    androidx.compose.runtime.DisposableEffect(view) {
+        val window = (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
+        val update = Runnable {
+            if (window != null) {
+                val bars = androidx.core.view.WindowCompat.getInsetsController(window, view)
+                bars.isAppearanceLightStatusBars = false
+                bars.isAppearanceLightNavigationBars = false
+            }
+        }
+        view.post(update)
+        onDispose { view.removeCallbacks(update) }
+    }
+}

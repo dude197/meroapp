@@ -1,5 +1,8 @@
 package app.mero.ui
 
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -44,9 +47,10 @@ import app.mero.ui.theme.MeroColors
 fun LoginScreen(
     viewModel: MeroViewModel,
     state: MeroUiState,
+    initialLogin: Boolean,
     onCreateAccount: () -> Unit,
 ) {
-    var showLogin by rememberSaveable { mutableStateOf(false) }
+    var showLogin by rememberSaveable { mutableStateOf(initialLogin) }
 
     BoxWithConstraints(
         modifier = Modifier
@@ -103,9 +107,10 @@ fun LoginScreen(
 
     if (showLogin) {
         ModalBottomSheet(
-            onDismissRequest = { showLogin = false },
+            onDismissRequest = { showLogin = false; viewModel.clearError() },
             containerColor = MeroColors.Background,
         ) {
+            DarkSheetSystemBars()
             LoginForm(viewModel, state)
         }
     }
@@ -114,17 +119,121 @@ fun LoginScreen(
 @Composable
 private fun LoginForm(viewModel: MeroViewModel, state: MeroUiState) {
     var phone by rememberSaveable { mutableStateOf("") }
-    var password by rememberSaveable { mutableStateOf("") }
-    FormColumn(title = "Вход", error = state.error) {
-        AuthField(phone, { phone = it }, "Телефон", KeyboardType.Phone)
-        PasswordField(password, { password = it }, ImeAction.Done)
+    var password by remember { mutableStateOf("") }
+    var recovering by rememberSaveable { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var changed by rememberSaveable { mutableStateOf(false) }
+    if (recovering) {
+        RecoveryForm(viewModel, phone, { phone = it }) {
+            recovering = false
+            changed = it
+        }
+        return
+    }
+    FormColumn(title = "Вход", error = error ?: state.error) {
+        if (changed) Text("Пароль изменён. Войдите с новым паролем.")
+        PhoneField(phone) { phone = it; error = null; viewModel.clearError() }
+        PasswordField(password, { password = it; error = null; viewModel.clearError() }, ImeAction.Done)
         MeroPrimaryButton(
-            text = "Войти",
-            onClick = { viewModel.login(phone, password) },
+            text = if (state.loading) "Входим…" else "Войти",
+            onClick = {
+                val number = normalizePhone(phone)
+                when {
+                    number == null -> error = "Введите 10 цифр или полный номер с +7 или 8"
+                    password.isEmpty() -> error = "Введите пароль"
+                    else -> viewModel.login(number, password)
+                }
+            },
             enabled = !state.loading,
             modifier = Modifier.fillMaxWidth(),
         )
-        Spacer(Modifier.height(24.dp))
+        if (!state.loading) MeroTextButton("Забыли пароль?", {
+            password = ""
+            error = null
+            viewModel.clearError()
+            recovering = true
+        })
+    }
+}
+
+@Composable
+internal fun PhoneField(phone: String, onChange: (String) -> Unit) {
+    AuthField(
+        value = phone,
+        onChange = { raw -> onChange(raw.filterNot { it.isWhitespace() || it in "()-" }) },
+        label = "Телефон (+7 или 8)",
+        keyboardType = KeyboardType.Phone,
+        visualTransformation = if (phone.length <= 10 && phone.all { it in '0'..'9' }) {
+            RegistrationPhoneVisualTransformation
+        } else VisualTransformation.None,
+    )
+}
+
+@Composable
+private fun RecoveryForm(
+    viewModel: MeroViewModel,
+    phone: String,
+    onPhone: (String) -> Unit,
+    onExit: (Boolean) -> Unit,
+) {
+    var requested by rememberSaveable { mutableStateOf<String?>(null) }
+    var code by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    val target = requested
+    FormColumn("Восстановление пароля", error) {
+        if (target == null) {
+            PhoneField(phone) { onPhone(it); error = null }
+        } else {
+            Text("Введите код для $target. Код действует 10 минут.")
+            AuthField(code, { code = it.filter(Char::isDigit); error = null }, "Код из 6 цифр", KeyboardType.Number)
+            PasswordField(password, { password = it; error = null }, ImeAction.Done, "Новый пароль")
+        }
+        MeroPrimaryButton(
+            text = if (target == null) "Получить код" else "Изменить пароль",
+            enabled = !busy,
+            modifier = Modifier.fillMaxWidth(),
+            onClick = {
+                val number = target ?: normalizePhone(phone)
+                when {
+                    number == null -> error = "Проверьте номер телефона"
+                    target != null && code.length != 6 -> error = "Введите 6 цифр кода"
+                    target != null && password.length < 6 -> error = "Введите не менее 6 символов"
+                    else -> scope.launch {
+                        busy = true
+                        error = null
+                        try {
+                            if (target == null) {
+                                viewModel.requestPasswordReset(number)
+                                requested = number
+                            } else {
+                                viewModel.resetPassword(target, code, password)
+                                onPhone(target)
+                                onExit(true)
+                            }
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (e: app.mero.api.ApiException) {
+                            error = e.message
+                        } catch (_: Exception) {
+                            error = "Не удалось связаться с сервером"
+                        } finally {
+                            busy = false
+                        }
+                    }
+                }
+            },
+        )
+        if (!busy) {
+            if (target != null) MeroTextButton("Запросить другой код", {
+                requested = null
+                code = ""
+                error = null
+            })
+            MeroTextButton("Вернуться ко входу", { onExit(false) })
+        }
     }
 }
 
@@ -179,12 +288,18 @@ internal fun PasswordField(
     imeAction: ImeAction = ImeAction.Next,
     label: String = "Пароль",
 ) {
+    var visible by remember { mutableStateOf(false) }
     OutlinedTextField(
         value = value,
         onValueChange = onChange,
         label = { Text(label) },
+        trailingIcon = {
+            androidx.compose.material3.TextButton(onClick = { visible = !visible }) {
+                Text(if (visible) "Скрыть" else "Показать")
+            }
+        },
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = imeAction),
-        visualTransformation = PasswordVisualTransformation(),
+        visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
         modifier = Modifier.fillMaxWidth(),
         singleLine = true,
         shape = RoundedCornerShape(16.dp),

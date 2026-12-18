@@ -164,13 +164,6 @@ fun ProfileScreen(
 ) {
     val user = state.user ?: return
     val interests = (state.joinedEvents + state.favoriteEvents).map { it.tag }.distinct()
-    var confirmLogout by remember { mutableStateOf(false) }
-    if (confirmLogout) androidx.compose.material3.AlertDialog(
-        onDismissRequest = { confirmLogout = false },
-        title = { Text("Выйти из аккаунта?") },
-        confirmButton = { MeroTextButton("Выйти", onLogout, MeroColors.Danger) },
-        dismissButton = { MeroTextButton("Остаться", { confirmLogout = false }) },
-    )
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Профиль", Modifier.weight(1f), style = MeroType.EventTitle)
@@ -209,7 +202,7 @@ fun ProfileScreen(
         Spacer(Modifier.height(20.dp))
         MeroSecondaryButton("Найти события на карте", onMap, Modifier.fillMaxWidth())
         Box(Modifier.align(Alignment.CenterHorizontally).padding(top = 8.dp)) {
-            MeroTextButton("Выйти", { confirmLogout = true }, MeroColors.SecondaryText)
+            MeroTextButton("Выйти", onLogout, MeroColors.SecondaryText)
         }
     }
 }

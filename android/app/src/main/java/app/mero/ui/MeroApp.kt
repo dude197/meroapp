@@ -67,6 +67,16 @@ private fun MainContent(viewModel: MeroViewModel, state: MeroUiState) {
     var vectorEnabled by remember { mutableStateOf(prefs.getBoolean("vector_map", true)) }
     var tab by rememberSaveable { mutableStateOf(MeroTab.MAP) }
     var profileDestination by rememberSaveable { mutableStateOf(ProfileDestination.NONE) }
+    var confirmLogout by rememberSaveable { mutableStateOf(false) }
+    if (confirmLogout) {
+        LogoutDialog(
+            onStay = { confirmLogout = false },
+            onLogout = {
+                confirmLogout = false
+                viewModel.logout()
+            },
+        )
+    }
     val snackbar = remember { SnackbarHostState() }
     val screens = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     val selected = state.selectedEvent?.let { current ->
@@ -130,7 +140,7 @@ private fun MainContent(viewModel: MeroViewModel, state: MeroUiState) {
                     prefs.edit().putBoolean("vector_map", it).apply()
                 },
                 onBack = { profileDestination = ProfileDestination.NONE },
-                onLogout = viewModel::logout,
+                onLogout = { confirmLogout = true },
                 locationEnabled = state.locationEnabled,
                 onLocationEnabledChange = viewModel::setLocationEnabled,
                 modifier = Modifier.padding(padding),
@@ -181,7 +191,7 @@ private fun MainContent(viewModel: MeroViewModel, state: MeroUiState) {
                 onMap = { tab = MeroTab.MAP },
                 onFavorites = { tab = MeroTab.FAVORITES },
                 onChats = { tab = MeroTab.CHATS },
-                onLogout = viewModel::logout,
+                onLogout = { confirmLogout = true },
                 onSettings = { profileDestination = ProfileDestination.SETTINGS },
                 onNotifications = {
                     viewModel.refreshNotifications()

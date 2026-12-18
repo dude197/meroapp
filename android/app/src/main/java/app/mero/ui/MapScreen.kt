@@ -20,7 +20,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -38,12 +37,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -111,7 +106,6 @@ import kotlinx.coroutines.withContext
 
 private val MoscowFallback = GeoPoint(55.7522, 37.6156)
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MapScreen(
     city: String?,
@@ -128,13 +122,7 @@ fun MapScreen(
 ) {
     val context = LocalContext.current
     val activity = context as FragmentActivity
-    var query by rememberSaveable { mutableStateOf("") }
-    var selectedCategoriesCsv by rememberSaveable { mutableStateOf("") }
-    val selectedCategories = selectedCategoriesCsv.split('|').filter { it.isNotBlank() }.toSet()
-    var selectedDate by rememberSaveable { mutableStateOf("Все") }
-    var distanceEnabled by rememberSaveable { mutableStateOf(false) }
-    var distanceKm by rememberSaveable { mutableStateOf(5f) }
-    var freeOnly by rememberSaveable { mutableStateOf(false) }
+    var filters by rememberSaveable { mutableStateOf(EventFilters()) }
     var showFilters by rememberSaveable { mutableStateOf(false) }
     var cameraLat by rememberSaveable { mutableStateOf(MoscowFallback.latitude) }
     var cameraLng by rememberSaveable { mutableStateOf(MoscowFallback.longitude) }
@@ -150,23 +138,9 @@ fun MapScreen(
     var locationAvailable by remember { mutableStateOf<Boolean?>(null) }
     var online by remember { mutableStateOf(true) }
     var useOsmFallback by remember { mutableStateOf(false) }
-    val categories = remember(events) { events.map { it.tag }.distinct().sorted() }
-    val filtered = events.filter { event ->
-        (query.isBlank() || listOf(event.title, event.city, event.tag, event.address.orEmpty()).any {
-            it.contains(query.trim(), ignoreCase = true)
-        }) &&
-            (selectedCategories.isEmpty() || event.tag in selectedCategories) &&
-            (!freeOnly || event.isFree) &&
-            matchesDateFilter(event, selectedDate) &&
-            (!distanceEnabled || (location != null &&
-                distanceMeters(location.lat, location.lng, event.lat, event.lng) <= distanceKm * 1000))
-    }
-    val orderedEvents = sortEventsForPanel(filtered, location)
-    val activeFilterCount = (if (query.isNotBlank()) 1 else 0) +
-        (if (selectedCategories.isNotEmpty()) 1 else 0) +
-        (if (selectedDate != "Все") 1 else 0) +
-        (if (distanceEnabled) 1 else 0) +
-        (if (freeOnly) 1 else 0)
+    val filtered = remember(events, filters, location) { filters.applyTo(events, location) }
+    val orderedEvents = remember(filtered, location) { sortEventsForPanel(filtered, location) }
+    val activeFilterCount = filters.count
     val cityName = city?.trim().orEmpty()
     val cityEvent = events.firstOrNull { it.city.equals(cityName, ignoreCase = true) }
     LaunchedEffect(cityName, cityEvent?.id, locationAvailable, mapView, followLocation) {
@@ -200,7 +174,7 @@ fun MapScreen(
     }
 
     LaunchedEffect(location == null) {
-        if (location == null) distanceEnabled = false
+        if (location == null) filters = filters.copy(radius = null)
     }
 
     val locationController = remember {
@@ -372,7 +346,11 @@ fun MapScreen(
                 installMapListeners(
                     map = map,
                     saveZoom = { cameraZoom = it },
-                    onViewportChanged = { runtime.prefetcher.schedule() },
+                    onViewportChanged = {
+                        cameraLat = runtime.cameraLat
+                        cameraLng = runtime.cameraLng
+                        runtime.prefetcher.schedule()
+                    },
                 )
                 map.post { runtime.prefetcher.schedule() }
                 frame
@@ -419,8 +397,19 @@ fun MapScreen(
         Row(
             Modifier.fillMaxWidth().onSizeChanged { topOverlayHeight = it.height }
                 .statusBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.End,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            Row(
+                Modifier.weight(1f).height(48.dp).clip(RoundedCornerShape(14.dp))
+                    .background(MeroColors.Surface.copy(alpha = 0.94f)).clickable { showFilters = true }
+                    .padding(horizontal = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Icon(painterResource(R.drawable.ic_search), null, tint = MeroColors.SecondaryText, modifier = Modifier.size(19.dp))
+                Text(filters.query.ifBlank { "Поиск событий" }, color = if (filters.query.isBlank()) MeroColors.SecondaryText else MeroColors.Text,
+                    style = MeroType.ListTitle, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            }
             Box {
                 IconButton(
                     onClick = { showFilters = true },
@@ -495,7 +484,7 @@ fun MapScreen(
                 .clip(RoundedCornerShape(18.dp))
                 .clickable {
                     if (compactHeight) {
-                        EventListBottomSheetDialogFragment.show(activity, orderedEvents.map { it.id })
+                        EventListBottomSheetDialogFragment.show(activity, orderedEvents.map { it.id }, all = true)
                     } else {
                         nearbyExpanded = !nearbyExpanded
                     }
@@ -565,7 +554,7 @@ fun MapScreen(
                 if (orderedEvents.size > 2) {
                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                         MeroTextButton("Все события: ${orderedEvents.size}", {
-                            EventListBottomSheetDialogFragment.show(activity, orderedEvents.map { it.id })
+                            EventListBottomSheetDialogFragment.show(activity, orderedEvents.map { it.id }, all = true)
                         })
                     }
                 }
@@ -574,95 +563,9 @@ fun MapScreen(
     }
 
     if (showFilters) {
-        ModalBottomSheet(onDismissRequest = { showFilters = false }, containerColor = MeroColors.Background) {
-            DarkSheetSystemBars()
-            Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        "Фильтры",
-                        style = MeroType.ScreenTitle,
-                        color = MeroColors.Text,
-                        modifier = Modifier.weight(1f),
-                    )
-                    if (activeFilterCount > 0) {
-                        MeroTextButton("Сбросить", {
-                            selectedCategoriesCsv = ""
-                            selectedDate = "Все"
-                            distanceEnabled = false
-                            distanceKm = 5f
-                            freeOnly = false
-                            query = ""
-                        }, MeroColors.SecondaryText)
-                    }
-                    IconButton(onClick = { showFilters = false }) {
-                        Icon(painterResource(R.drawable.ic_close), "Закрыть фильтры", tint = MeroColors.SecondaryText)
-                    }
-                }
-                MeroTextField(query, { query = it }, "Поиск событий", Modifier.fillMaxWidth(), R.drawable.ic_search)
-                Spacer(Modifier.height(22.dp))
-                Text("Категории", style = MeroType.PanelTitle, color = MeroColors.Text)
-                Spacer(Modifier.height(10.dp))
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    MeroChip("Все", selectedCategories.isEmpty(), { selectedCategoriesCsv = "" })
-                    categories.forEach { category ->
-                        MeroChip(category, category in selectedCategories, {
-                            selectedCategoriesCsv = selectedCategories.toMutableSet().apply {
-                                if (category in this) remove(category) else add(category)
-                            }.joinToString("|")
-                        })
-                    }
-                }
-                Spacer(Modifier.height(22.dp))
-                Text("Дата", style = MeroType.PanelTitle, color = MeroColors.Text)
-                Spacer(Modifier.height(10.dp))
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("Все", "Сегодня", "Завтра", "Выходные").forEach { date ->
-                        MeroChip(date, selectedDate == date, { selectedDate = date })
-                    }
-                }
-                Spacer(Modifier.height(22.dp))
-                Text("Дополнительно", style = MeroType.PanelTitle, color = MeroColors.Text)
-                Spacer(Modifier.height(10.dp))
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(MeroColors.Surface)) {
-                    SettingSwitchRow(
-                        title = "Радиус поиска",
-                        subtitle = if (location == null) "Нужна геолокация" else "Не дальше ${distanceKm.toInt()} км от вас",
-                        checked = distanceEnabled,
-                        onCheckedChange = { distanceEnabled = it },
-                        enabled = location != null,
-                    )
-                    if (distanceEnabled && location != null) {
-                        Column(Modifier.padding(horizontal = 16.dp)) {
-                            Slider(
-                                value = distanceKm,
-                                onValueChange = { distanceKm = it },
-                                valueRange = 1f..20f,
-                                colors = SliderDefaults.colors(
-                                    thumbColor = MeroColors.Event,
-                                    activeTrackColor = MeroColors.Event,
-                                    inactiveTrackColor = MeroColors.Divider,
-                                ),
-                            )
-                            Row(Modifier.fillMaxWidth()) {
-                                Text("1 км", style = MeroType.Caption, color = MeroColors.SecondaryText)
-                                Spacer(Modifier.weight(1f))
-                                Text("20 км", style = MeroType.Caption, color = MeroColors.SecondaryText)
-                            }
-                            Spacer(Modifier.height(8.dp))
-                        }
-                    }
-                    MeroDividerLine()
-                    SettingSwitchRow(
-                        title = "Только бесплатные",
-                        subtitle = "Стоимость участия 0 ₽",
-                        checked = freeOnly,
-                        onCheckedChange = { freeOnly = it },
-                    )
-                }
-                Spacer(Modifier.height(24.dp))
-                MeroPrimaryButton("Показать события: ${filtered.size}", { showFilters = false }, Modifier.fillMaxWidth())
-                Spacer(Modifier.height(16.dp))
-            }
+        EventFilterSheet(events, location, filters, onClose = { showFilters = false }) {
+            filters = it
+            showFilters = false
         }
     }
 }

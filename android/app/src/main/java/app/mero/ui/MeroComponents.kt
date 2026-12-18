@@ -84,11 +84,10 @@ fun distanceText(event: Event, location: UserLocation?): String {
     return if (meters < 1000) "${meters.toInt()} м" else String.format(Locale.forLanguageTag("ru"), "%.1f км", meters / 1000)
 }
 
-fun eventCategoryColor(event: Event): Color = when {
-    event.tag.contains("концерт", true) || event.tag.contains("музык", true) -> MeroColors.Concert
-    event.tag.contains("выстав", true) || event.tag.contains("искус", true) -> MeroColors.Exhibition
-    event.tag.contains("экскурс", true) || event.tag.contains("прогул", true) -> MeroColors.Walk
-    event.tag.contains("лекц", true) || event.tag.contains("образ", true) -> MeroColors.Lecture
+fun eventCategoryColor(event: Event): Color = when (categoryOf(event)) {
+    "Выставки", "Кино" -> MeroColors.Exhibition
+    "Экскурсии", "Спорт" -> MeroColors.Walk
+    "Лекции", "Дети", "Игры" -> MeroColors.Lecture
     else -> MeroColors.Event
 }
 
@@ -232,11 +231,11 @@ fun EventRow(
         } else {
             Row(verticalAlignment = Alignment.Top) {
                 Text(
-                    eventTime(event),
+                    eventTime(event).replace(" ", "\n"),
                     style = MeroType.Time,
                     color = if (ended) MeroColors.SecondaryText else MeroColors.Event,
-                    modifier = Modifier.width(72.dp),
-                    maxLines = 1,
+                    modifier = Modifier.width(64.dp),
+                    maxLines = 2,
                 )
                 Column(Modifier.weight(1f)) {
                     CategoryLabel(event)
@@ -278,7 +277,7 @@ private fun EventBody(event: Event, location: UserLocation?) {
     )
     Spacer(Modifier.height(2.dp))
     Text(
-        "${event.address ?: event.city} · ${distanceText(event, location)}",
+        (event.address ?: event.city) + (location?.let { " · " + distanceText(event, it) } ?: ""),
         style = MeroType.Meta,
         color = MeroColors.SecondaryText,
         maxLines = 1,

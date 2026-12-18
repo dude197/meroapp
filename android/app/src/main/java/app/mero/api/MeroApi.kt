@@ -108,6 +108,9 @@ class MeroApi(private val baseUrl: String = BuildConfig.API_BASE_URL) {
         client.post("$baseUrl/notifications/$notificationId/read") { bearer(token) }.parse<Unit>()
     }
 
+    suspend fun participants(eventId: String, token: String): List<app.mero.model.Participant> =
+        client.get("$baseUrl/events/$eventId/participants") { bearer(token) }.parse()
+
     suspend fun eventMessages(eventId: String, token: String): List<Message> =
         client.get("$baseUrl/events/$eventId/chat/messages") { bearer(token) }.parse()
 

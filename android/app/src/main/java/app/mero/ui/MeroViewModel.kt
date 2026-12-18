@@ -197,7 +197,8 @@ class MeroViewModel(application: Application) : AndroidViewModel(application) {
                     _state.value = _state.value.copy(
                         events = events,
                         joinedEvents = joinedEvents,
-                        selectedEvent = updated,
+                        selectedEvent = _state.value.selectedEvent?.let { if (it.id == updated.id) updated else it },
+                        favoriteEvents = _state.value.favoriteEvents.map { if (it.id == updated.id) updated else it },
                         joinedEventIds = joinedEvents.mapTo(mutableSetOf()) { it.id },
                         loading = false,
                     )
@@ -253,11 +254,15 @@ class MeroViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    suspend fun participants(eventId: String): List<app.mero.model.Participant> {
+        val token = _state.value.token ?: return emptyList()
+        return api.participants(eventId, token)
+    }
+
     fun openChat(event: Event) {
         if (_state.value.token == null) return
         chatVersion++
         _state.value = _state.value.copy(
-            selectedEvent = null,
             activeChatEventId = event.id,
             messages = emptyList(),
             chatLoading = true,

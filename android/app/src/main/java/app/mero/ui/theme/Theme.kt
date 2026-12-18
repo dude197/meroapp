@@ -16,18 +16,18 @@ import androidx.compose.ui.unit.sp
 import app.mero.R
 
 object MeroColors {
-    val Background = Color(0xFF111111)
-    val Surface = Color(0xFF1F1B1F)
+    val Background = Color(0xFF101010)
+    val Surface = Color(0xFF211D22)
     val Text = Color(0xFFF1F2F2)
-    val SecondaryText = Color(0xFF95979A)
-    val Event = Color(0xFFE9B457)
+    val SecondaryText = Color(0xFFA9A5AD)
+    val Event = Color(0xFFF2B84B)
     val Navigation = Color(0xFF8FB6E8)
     val Divider = Color(0xFF333036)
     val ControlOutline = Color(0xFF716B76)
     val OnEvent = Color(0xFF241A08)
     val Danger = Color(0xFFD98F7A)
     val Success = Color(0xFF9DBA8F)
-    val Concert = Color(0xFFE9B457)
+    val Concert = Color(0xFFF2B84B)
     val Exhibition = Color(0xFF8FB6E8)
     val Walk = Color(0xFF9DBA8F)
     val Lecture = Color(0xFFC99BC0)

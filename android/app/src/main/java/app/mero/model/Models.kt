@@ -49,6 +49,7 @@ data class Event(
     val ageMin: Int = 0,
     val createdByAdminId: String,
     val createdAt: String,
+    val externalUrl: String? = null,
     val moderationStatus: String = "approved",
 )
 
@@ -64,6 +65,9 @@ data class RegisterRequest(
     val city: String? = null,
     val age: Int? = null,
 )
+
+@Serializable
+data class Participant(val id: String, val name: String, val avatar: String)
 
 @Serializable
 data class Message(

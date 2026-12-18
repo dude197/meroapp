@@ -134,6 +134,44 @@ class MapMarkersTest {
         assertEquals(listOf("earlier", "later", "invalid"), sorted.map { it.id })
     }
 
+    @Test
+    fun categoriesCombineWithFreeSearchAndRadius() {
+        val events = listOf(
+            event("Джаз", "Концерт"), event("Джаз в кино", "Кино"),
+            event("Джаз для всех", "Лекция"), event("Джаз за городом").copy(lat = 58.0),
+            event("Джаз клуб").copy(isFree = false), event("Опера"),
+        )
+        val filters = EventFilters("джаз", setOf("Концерты", "Кино"), free = true, radius = 2)
+        assertEquals(4, filters.count)
+        assertEquals(events.take(2), filters.applyTo(events, UserLocation(55.75, 37.60)))
+    }
+
+    @Test
+    fun nowRequiresAnActiveEventWithinItsInterval() {
+        val now = Instant.parse("2026-12-18T12:00:00Z")
+        val current = event("live", startAt = now.toString(), endAt = now.plusSeconds(60).toString())
+        val finished = current.copy(startAt = now.minusSeconds(60).toString(), endAt = now.toString())
+        val events = listOf(current, finished, current.copy(status = "cancelled"), current.copy(endAt = null))
+        assertEquals(listOf(current), EventFilters(date = "Сейчас").applyTo(events, null, now))
+        assertTrue(eventIsPast(finished, now))
+        assertTrue(!eventIsPast(current, now))
+    }
+
+    @Test
+    fun timepadButtonOnlyUsesTimepadLinks() {
+        val link = "https://example.timepad.ru/event/123/"
+        assertEquals(link, timepadLink(link))
+        assertEquals(null, timepadLink("https://timepad.ru.example.org/event/123/"))
+        assertEquals(null, timepadLink(null))
+    }
+
+    @Test
+    fun eventCounterUsesRussianPluralForms() {
+        assertEquals("1 событие", eventCountLabel(1))
+        assertEquals("112 событий", eventCountLabel(112))
+        assertEquals("23 события", eventCountLabel(23))
+    }
+
     private fun event(
         id: String,
         tag: String = "Концерт",

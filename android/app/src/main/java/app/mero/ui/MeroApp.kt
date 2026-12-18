@@ -18,12 +18,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import app.mero.R
 import app.mero.ui.theme.MeroColors
 import kotlinx.coroutines.delay
 
@@ -96,19 +93,24 @@ private fun MainContent(viewModel: MeroViewModel, state: MeroUiState) {
     var tab by rememberSaveable { mutableStateOf(MeroTab.MAP) }
     var profileDestination by rememberSaveable { mutableStateOf(ProfileDestination.NONE) }
     val snackbar = remember { SnackbarHostState() }
-    val activity = LocalContext.current as FragmentActivity
+    val screens = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+    val selected = state.selectedEvent?.let { current ->
+        state.events.firstOrNull { it.id == current.id } ?: current
+    }
     val activeChat = (state.events + state.joinedEvents).firstOrNull { it.id == state.activeChatEventId }
 
-    BackHandler(enabled = activeChat != null || profileDestination != ProfileDestination.NONE) {
-        if (activeChat != null) viewModel.closeChat() else profileDestination = ProfileDestination.NONE
+    BackHandler(enabled = activeChat != null || selected != null || profileDestination != ProfileDestination.NONE) {
+        when {
+            activeChat != null -> viewModel.closeChat()
+            selected != null -> viewModel.selectEvent(null)
+            else -> profileDestination = ProfileDestination.NONE
+        }
     }
 
     LaunchedEffect(state.error) {
         state.error?.let {
-            if (state.selectedEvent == null) {
-                snackbar.showSnackbar(it)
-                viewModel.clearError()
-            }
+            snackbar.showSnackbar(it)
+            viewModel.clearError()
         }
     }
 
@@ -116,7 +118,7 @@ private fun MainContent(viewModel: MeroViewModel, state: MeroUiState) {
         containerColor = MeroColors.Background,
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
-            if (activeChat == null && profileDestination == ProfileDestination.NONE) {
+            if (activeChat == null && selected == null && profileDestination == ProfileDestination.NONE) {
                 MeroBottomBar(tab) {
                     tab = it
                     if (it == MeroTab.PROFILE) viewModel.refreshNotifications()
@@ -126,15 +128,20 @@ private fun MainContent(viewModel: MeroViewModel, state: MeroUiState) {
     ) { padding ->
         when {
             activeChat != null -> EventChatScreen(activeChat, state, viewModel, Modifier.padding(padding))
-            profileDestination == ProfileDestination.MY_EVENTS -> EventListScreen(
-                title = "Мои события",
-                events = state.joinedEvents,
-                emptyText = "Отметьтесь участником события на карте.",
-                onSelect = viewModel::selectEvent,
-                modifier = Modifier.padding(padding),
-                location = state.userLocation,
-                onBack = { profileDestination = ProfileDestination.NONE },
-            )
+            selected != null -> screens.SaveableStateProvider("detail-${selected.id}") {
+                EventDetails(selected, state, viewModel, Modifier.padding(padding))
+            }
+            profileDestination == ProfileDestination.MY_EVENTS -> screens.SaveableStateProvider("joined") {
+                EventListScreen(
+                    title = "Мои события",
+                    events = state.joinedEvents,
+                    emptyText = "Отметьтесь участником события на карте.",
+                    onSelect = viewModel::selectEvent,
+                    modifier = Modifier.padding(padding),
+                    location = state.userLocation,
+                    onBack = { profileDestination = ProfileDestination.NONE },
+                )
+            }
             profileDestination == ProfileDestination.NOTIFICATIONS -> NotificationsScreen(
                 notifications = state.notifications,
                 onRead = viewModel::markNotificationRead,
@@ -148,34 +155,45 @@ private fun MainContent(viewModel: MeroViewModel, state: MeroUiState) {
                 onLocationEnabledChange = viewModel::setLocationEnabled,
                 modifier = Modifier.padding(padding),
             )
-            tab == MeroTab.MAP -> MapScreen(
-                city = state.user?.city,
-                updating = state.loadingEvents || state.loadingTimepad,
-                loadFailed = state.eventsFailed,
-                events = state.events,
-                location = state.userLocation,
-                locationEnabled = state.locationEnabled,
-                onSelect = viewModel::selectEvent,
-                onLocationChange = viewModel::updateLocation,
-                onLocationEnabledChange = viewModel::setLocationEnabled,
-                onRetry = viewModel::refreshEvents,
-                modifier = Modifier.padding(bottom = padding.calculateBottomPadding()),
-            )
-            tab == MeroTab.FAVORITES -> EventListScreen(
-                title = "Избранное",
-                events = state.favoriteEvents,
-                emptyText = "Сохраняйте события, чтобы не потерять.",
-                onSelect = viewModel::selectEvent,
-                modifier = Modifier.padding(padding),
-                location = state.userLocation,
-            )
-            tab == MeroTab.CHATS -> ChatListScreen(
-                events = state.joinedEvents,
-                onOpen = viewModel::openChat,
-                modifier = Modifier.padding(padding),
-            )
+            tab == MeroTab.MAP -> screens.SaveableStateProvider("map") {
+                MapScreen(
+                    city = state.user?.city,
+                    updating = state.loadingEvents || state.loadingTimepad,
+                    loadFailed = state.eventsFailed,
+                    events = state.events,
+                    location = state.userLocation,
+                    locationEnabled = state.locationEnabled,
+                    onSelect = viewModel::selectEvent,
+                    onLocationChange = viewModel::updateLocation,
+                    onLocationEnabledChange = viewModel::setLocationEnabled,
+                    onRetry = viewModel::refreshEvents,
+                    modifier = Modifier.padding(bottom = padding.calculateBottomPadding()),
+                )
+            }
+            tab == MeroTab.FAVORITES -> screens.SaveableStateProvider("favorites") {
+                EventListScreen(
+                    title = "Избранное",
+                    onRemove = viewModel::toggleFavorite,
+                    events = state.favoriteEvents,
+                    emptyText = "Сохраняйте события, чтобы не потерять.",
+                    onSelect = viewModel::selectEvent,
+                    modifier = Modifier.padding(padding),
+                    location = state.userLocation,
+                )
+            }
+            tab == MeroTab.CHATS -> screens.SaveableStateProvider("chats") {
+                ChatListScreen(
+                    events = state.joinedEvents,
+                    onOpen = viewModel::openChat,
+                    modifier = Modifier.padding(padding),
+                )
+            }
             else -> ProfileScreen(
                 state = state,
+                onMap = { tab = MeroTab.MAP },
+                onFavorites = { tab = MeroTab.FAVORITES },
+                onChats = { tab = MeroTab.CHATS },
+                onLogout = viewModel::logout,
                 onSettings = { profileDestination = ProfileDestination.SETTINGS },
                 onNotifications = {
                     viewModel.refreshNotifications()
@@ -187,15 +205,11 @@ private fun MainContent(viewModel: MeroViewModel, state: MeroUiState) {
         }
     }
 
-    LaunchedEffect(state.selectedEvent?.id) {
-        val eventId = state.selectedEvent?.id
-        if (eventId == null) {
-            EventBottomSheetDialogFragment.dismiss(activity)
-        } else {
-            EventBottomSheetDialogFragment.show(activity, eventId)
-        }
+    var lastDetail by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(selected?.id) {
+        if (lastDetail != selected?.id) lastDetail?.let { screens.removeState("detail-$it") }
+        lastDetail = selected?.id
     }
-
     LaunchedEffect(state.activeChatEventId) {
         if (state.activeChatEventId != null && activeChat == null) viewModel.closeChat()
     }

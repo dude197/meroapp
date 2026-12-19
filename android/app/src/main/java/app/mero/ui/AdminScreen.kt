@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -32,6 +33,11 @@ internal fun AdminScreen(vm: MeroViewModel, state: MeroUiState, back: () -> Unit
     val me = state.user ?: return
     if (me.role !in adminRoles) return
     val canManageUsers = me.role != "moderator"
+    var showReports by rememberSaveable(me.id) { mutableStateOf(false) }
+    if (showReports) {
+        ReportInbox(vm, modifier) { showReports = false }
+        return
+    }
     var usersTab by rememberSaveable(me.id, me.role) { mutableStateOf(false) }
     var query by remember(usersTab) { mutableStateOf("") }
     var users by remember { mutableStateOf(emptyList<User>()) }
@@ -64,7 +70,8 @@ internal fun AdminScreen(vm: MeroViewModel, state: MeroUiState, back: () -> Unit
     }
     Column(modifier.fillMaxSize().padding(horizontal = 16.dp).statusBarsPadding().imePadding()) {
         ScreenHeader("Управление", back)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(false, { showReports = true }, { Text("Жалобы") }, enabled = !loading)
             FilterChip(!usersTab, { usersTab = false }, { Text("События") }, enabled = !loading)
             if (canManageUsers) FilterChip(usersTab, { usersTab = true }, { Text("Пользователи") }, enabled = !loading)
         }

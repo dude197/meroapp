@@ -21,6 +21,8 @@ import java.util.UUID
 object Users : Table("users") {
     val id = uuid("id")
     val phone = varchar("phone", 20).uniqueIndex()
+    val consentVersion = varchar("consent_version", 24).nullable()
+    val consentAt = timestamp("consent_at").nullable()
     val passwordHash = varchar("password_hash", 100)
     val firstName = varchar("first_name", 100)
     val lastName = varchar("last_name", 100).default("")

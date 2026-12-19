@@ -95,7 +95,12 @@ data class RegisterRequest(
     val lastName: String = "",
     val city: String? = null,
     val age: Int? = null,
+    val consentVersion: String? = null,
 )
+
+@Serializable
+data class Report(val id: String, val reason: String, val comment: String? = null,
+    val message: Message? = null, val onEventId: String? = null, val onUserId: String? = null)
 
 @Serializable
 data class Participant(val id: String, val name: String, val avatar: String)

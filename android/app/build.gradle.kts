@@ -14,6 +14,7 @@ val signingAlias = providers.environmentVariable("MERO_KEY_ALIAS").orNull
 val storePass = providers.environmentVariable("MERO_STORE_PASSWORD").orNull
 val keyPass = providers.environmentVariable("MERO_KEY_PASSWORD").orNull
 val signingReady = listOf(signingPath, signingAlias, storePass, keyPass).all { !it.isNullOrBlank() }
+val previewUnsigned = providers.gradleProperty("meroUnsigned").orNull == "true"
 
 android {
     namespace = "app.mero"
@@ -23,14 +24,14 @@ android {
         applicationId = "app.mero"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.0.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         manifestPlaceholders["allowHttp"] = "false"
     }
 
     signingConfigs {
-        if (signingReady) create("storeRelease") {
+        if (signingReady && !previewUnsigned) create("storeRelease") {
             storeFile = file(requireNotNull(signingPath))
             storePassword = storePass
             keyAlias = signingAlias
@@ -46,7 +47,7 @@ android {
         }
         release {
             buildConfigField("String", "API_BASE_URL", "\"$releaseApi\"")
-            if (signingReady) signingConfig = signingConfigs.getByName("storeRelease")
+            if (signingReady && !previewUnsigned) signingConfig = signingConfigs.getByName("storeRelease")
         }
     }
 
@@ -71,7 +72,7 @@ android {
 
 val checkReleaseSettings by tasks.registering {
     val api = releaseApi
-    val signed = signingReady
+    val signed = signingReady || previewUnsigned
     doLast {
         val url = URI(api)
         require(url.scheme == "https" && url.host != null && url.host !in setOf("localhost", "10.0.2.2", "127.0.0.1") &&

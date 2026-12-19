@@ -88,6 +88,8 @@ class AuthService(private val config: AppConfig) {
     private val secureRandom = SecureRandom()
 
     suspend fun register(request: RegisterRequest): UserDto {
+        // Legacy clients do not collect consent. Never backfill consent for them.
+        if (request.consentVersion != null && request.consentVersion != "1.0") badRequest("Обновите приложение и проверьте условия регистрации")
         val phone = normalizePhone(request.phone)
         validatePassword(request.password)
         if (request.firstName.isBlank()) badRequest("Введите имя")
@@ -102,6 +104,8 @@ class AuthService(private val config: AppConfig) {
             val inserted = Users.insertIgnore {
                 it[Users.id] = id
                 it[Users.phone] = phone
+                it[consentVersion] = request.consentVersion
+                it[consentAt] = request.consentVersion?.let { now }
                 it[passwordHash] = BCrypt.withDefaults().hashToString(12, request.password.toCharArray())
                 it[firstName] = request.firstName.trim()
                 it[lastName] = request.lastName.trim()

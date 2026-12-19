@@ -91,8 +91,8 @@ fun Application.module(config: AppConfig = AppConfig.fromEnvironment()) {
     val userService = UserService(avatarService, reviewService)
     val eventService = EventService()
     val favoriteService = FavoriteService()
-    val reportService = ReportService()
     val chatService = ChatService()
+    val reportService = ReportService(chatService)
     val eventChatService = EventChatService(chatService)
     val notificationService = NotificationService()
     val rateLimitService = RateLimitService()
@@ -176,6 +176,10 @@ fun Application.module(config: AppConfig = AppConfig.fromEnvironment()) {
         }
     }
     routing {
+        for (page in listOf("privacy", "terms", "consent")) {
+            val html = requireNotNull(Application::class.java.classLoader.getResource("legal/$page.html")).readText()
+            get("/api/v1/legal/$page") { call.respondText(html, ContentType.Text.Html) }
+        }
         get("/health") {
             try {
                 dbQuery { Users.selectAll().limit(1).count() }

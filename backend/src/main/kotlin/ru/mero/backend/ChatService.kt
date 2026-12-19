@@ -111,6 +111,11 @@ class ChatService {
         return ChatDto(chatId.toString(), other.toUserDto(), lastMessage, unread, createdAt.toString())
     }
 
+    internal fun requireReportAccess(chatId: UUID, userId: UUID) {
+        requireMembership(chatId, userId)
+        requireConversationAccess(chatId, userId)
+    }
+
     private fun requireConversationAccess(chatId: UUID, userId: UUID) {
         val eventId = Conversations.selectAll().where { Conversations.id eq chatId }
             .singleOrNull()?.get(Conversations.eventId) ?: return

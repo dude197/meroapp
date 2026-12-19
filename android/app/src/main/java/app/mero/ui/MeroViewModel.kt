@@ -83,7 +83,7 @@ class MeroViewModel(application: Application) : AndroidViewModel(application) {
         city: String,
         age: Int?,
     ) = launchAuth {
-        api.register(phone.trim(), password, firstName.trim(), lastName.trim(), city.trim(), age)
+        api.register(phone.trim(), password, firstName.trim(), lastName.trim(), city.trim(), age, consentVersion = "1.0")
     }
 
     private fun launchAuth(call: suspend () -> app.mero.model.AuthResponse) {
@@ -113,6 +113,14 @@ class MeroViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun session() = checkNotNull(_state.value.token)
+    internal suspend fun report(messageId: String, reason: String) = api.report(session(), messageId, reason)
+    internal suspend fun reports() = api.reports(session())
+    internal suspend fun resolve(report: app.mero.model.Report, hide: Boolean) = api.resolve(session(), report, hide)
+    internal suspend fun deleteAccount(password: String) {
+        val token = session()
+        api.deleteAccount(token, password)
+        if (token == _state.value.token) logout()
+    }
     internal suspend fun adminUsers() = api.adminUsers(session())
     internal suspend fun adminEvents() = api.adminEvents(session())
     internal suspend fun setBanned(id: String, banned: Boolean) = api.setBanned(session(), id, banned)

@@ -137,6 +137,7 @@ private fun MainContent(viewModel: MeroViewModel, state: MeroUiState) {
                 viewModel, state, { profileDestination = ProfileDestination.NONE }, Modifier.padding(padding)
             )
             profileDestination == ProfileDestination.SETTINGS -> SettingsScreen(
+                viewModel = viewModel,
                 vectorEnabled = vectorEnabled,
                 onVectorEnabledChange = {
                     vectorEnabled = it

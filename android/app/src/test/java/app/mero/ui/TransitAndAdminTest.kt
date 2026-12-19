@@ -9,6 +9,41 @@ import org.junit.Test
 import java.io.File
 
 class TransitAndAdminTest {
+    @Test fun reportAndDeleteUseAuthenticatedEndpoints() = runBlocking {
+        val server = MockWebServer()
+        server.start()
+        val api = MeroApi(server.url("/api/v1").toString())
+        try {
+            fun reply(json: String = "{}") {
+                server.enqueue(MockResponse().setHeader("Content-Type", "application/json").setBody(json))
+            }
+            fun request(path: String, method: String): String {
+                val req = server.takeRequest()
+                assertEquals("/api/v1/$path", req.path)
+                assertEquals(method, req.method)
+                assertEquals("Bearer test", req.getHeader("Authorization"))
+                return req.body.readUtf8()
+            }
+            reply()
+            api.report("test", "msg", "spam")
+            assertTrue(request("reports", "POST").contains("\"onMessageId\":\"msg\""))
+            reply("""[{"id":"r","reason":"spam","message":{"id":"msg","chatId":"chat","senderId":"s","text":"test","createdAt":""}}]""")
+            val report = api.reports("test").single()
+            request("admin/reports?isResolved=false", "GET")
+            reply()
+            reply()
+            api.resolve("test", report, true)
+            request("chats/chat/messages/msg/moderation", "PATCH")
+            assertEquals("""{"isResolved":true}""", request("admin/reports/r", "PATCH"))
+            server.enqueue(MockResponse().setResponseCode(204))
+            api.deleteAccount("test", "dummy")
+            assertEquals("""{"password":"dummy"}""", request("users/me", "DELETE"))
+        } finally {
+            api.close()
+            server.shutdown()
+        }
+    }
+
     @Test fun stationsStayInMoscowRegion() {
         val stations = File("src/main/assets/moscow-stations.tsv").readLines().map { it.split('\t') }
         assertEquals(stations.size, stations.distinct().size)

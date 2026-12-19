@@ -129,6 +129,8 @@ fun EventChatScreen(
             }
             Text("›", style = MeroType.ScreenTitle, color = MeroColors.SecondaryText)
         }
+        var reporting by remember(event.id) { mutableStateOf<app.mero.model.Message?>(null) }
+        reporting?.let { ReportDialog(it, viewModel) { reporting = null } }
         when {
             state.chatLoading -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(color = MeroColors.Event)
@@ -166,6 +168,7 @@ fun EventChatScreen(
                                 else RoundedCornerShape(if (first) 5.dp else 18.dp, 18.dp, 18.dp, 18.dp)
                             Column(Modifier.widthIn(max = bubbleWidth)
                                 .background(if (outgoing) MeroColors.Event else Color(0xFF242227), shape)
+                                .clickable(enabled = !outgoing && !message.isHidden, onClickLabel = "Пожаловаться") { reporting = message }
                                 .padding(horizontal = 14.dp, vertical = 10.dp)) {
                                 if (!outgoing && first) {
                                     Text(name, style = MeroType.ListTitle, color = accent)

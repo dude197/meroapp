@@ -53,6 +53,8 @@ fun RegistrationScreen(
     onLogin: () -> Unit,
 ) {
     var step by rememberSaveable { mutableIntStateOf(1) }
+    var accepted by rememberSaveable { mutableStateOf(false) }
+    var consent by rememberSaveable { mutableStateOf(false) }
     var firstName by rememberSaveable { mutableStateOf("") }
     var lastName by rememberSaveable { mutableStateOf("") }
     var city by rememberSaveable { mutableStateOf("Москва") }
@@ -84,6 +86,7 @@ fun RegistrationScreen(
             else -> when {
                 password.length < 6 -> "Пароль должен быть не менее 6 символов"
                 password != passwordConfirmation -> "Пароли не совпадают"
+                !accepted || !consent -> "Ознакомьтесь с правилами и подтвердите согласие"
                 else -> null
             }
         }
@@ -219,6 +222,8 @@ fun RegistrationScreen(
                             imeAction = ImeAction.Done,
                             label = "Повторите пароль",
                         )
+                        RegistrationTerms(accepted, consent, { accepted = it; validationMessage = null },
+                            { consent = it; validationMessage = null })
                     }
                 }
 

@@ -88,6 +88,19 @@ class ModerationTest {
             contentType(ContentType.Application.Json)
             setBody(SendMessageRequest("Недопустимый текст"))
         }.body<MessageDto>()
+        val report = client.post("/api/v1/reports") {
+            bearer(other.token)
+            contentType(ContentType.Application.Json)
+            setBody(CreateReportRequest(ReportReason.inappropriate, onMessageId = message.id))
+        }.body<ReportDto>()
+        assertEquals(null, report.message)
+        val inbox = client.get("/api/v1/admin/reports?isResolved=false") { bearer(root.token) }.body<List<ReportDto>>()
+        assertEquals(message.text, inbox.single { it.id == report.id }.message?.text)
+        assertEquals(HttpStatusCode.NotFound, client.post("/api/v1/reports") {
+            bearer(root.token)
+            contentType(ContentType.Application.Json)
+            setBody(CreateReportRequest(ReportReason.spam, onMessageId = message.id))
+        }.status)
         assertEquals(
             HttpStatusCode.Forbidden,
             client.patch("/api/v1/chats/${chat.id}/messages/${message.id}/moderation") {

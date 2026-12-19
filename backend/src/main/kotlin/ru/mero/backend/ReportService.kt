@@ -8,7 +8,7 @@ import org.jetbrains.exposed.sql.update
 import java.time.Instant
 import java.util.UUID
 
-class ReportService {
+class ReportService(private val chats: ChatService) {
     suspend fun create(fromUserId: UUID, request: CreateReportRequest): ReportDto {
         val targets = listOf(request.onUserId, request.onEventId, request.onMessageId)
         if (targets.count { it != null } != 1) badRequest("Укажите ровно один объект жалобы")
@@ -25,7 +25,9 @@ class ReportService {
                 Events.selectAll().where { Events.id eq onEventId }.singleOrNull() ?: notFound("Событие не найдено")
             }
             if (onMessageId != null) {
-                Messages.selectAll().where { Messages.id eq onMessageId }.singleOrNull() ?: notFound("Сообщение не найдено")
+                val target = Messages.selectAll().where { Messages.id eq onMessageId }.singleOrNull() ?: notFound("Сообщение не найдено")
+                chats.requireReportAccess(target[Messages.conversationId], fromUserId)
+                if (target[Messages.senderId] == fromUserId || target[Messages.isHidden]) badRequest("Сообщение недоступно для жалобы")
             }
             val id = UUID.randomUUID()
             val now = Instant.now()
@@ -54,12 +56,18 @@ class ReportService {
     }
 
     suspend fun list(isResolved: Boolean?): List<ReportDto> = dbQuery {
-        val query = if (isResolved == null) {
-            Reports.selectAll()
-        } else {
-            Reports.selectAll().where { Reports.isResolved eq isResolved }
+        // Only the moderator endpoint includes the reported message, never the chat history.
+        val query = (Reports leftJoin Messages).selectAll()
+        if (isResolved != null) query.where { Reports.isResolved eq isResolved }
+        query.orderBy(Reports.createdAt to SortOrder.DESC).map { row ->
+            val report = row.toReportDto()
+            val id = row.getOrNull(Messages.id) ?: return@map report
+            val hidden = row[Messages.isHidden]
+            report.copy(message = MessageDto(
+                id.toString(), row[Messages.conversationId].toString(), row[Messages.senderId].toString(),
+                if (hidden) "Сообщение скрыто" else row[Messages.text], row[Messages.createdAt].toString(), hidden
+            ))
         }
-        query.orderBy(Reports.createdAt to SortOrder.DESC).map { it.toReportDto() }
     }
 
     suspend fun update(id: UUID, adminId: UUID, isResolved: Boolean): ReportDto = dbQuery {

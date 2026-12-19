@@ -38,6 +38,7 @@ data class RegisterRequest(
     val city: String? = null,
     val age: Int? = null,
     val avatar: String = "user-male-circle--v2",
+    val consentVersion: String? = null,
 )
 
 @Serializable
@@ -124,6 +125,7 @@ data class ReportDto(
     val resolvedByAdminId: String?,
     val createdAt: String,
     val resolvedAt: String?,
+    val message: MessageDto? = null,
 )
 
 @Serializable

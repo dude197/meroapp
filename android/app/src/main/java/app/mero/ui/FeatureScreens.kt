@@ -237,6 +237,7 @@ private fun ProfileRow(@DrawableRes icon: Int, title: String, onClick: () -> Uni
 
 @Composable
 fun SettingsScreen(
+    viewModel: MeroViewModel,
     vectorEnabled: Boolean,
     onVectorEnabledChange: (Boolean) -> Unit,
     onBack: () -> Unit,
@@ -251,6 +252,7 @@ fun SettingsScreen(
         MeroDividerLine()
         SettingSwitchRow("Геолокация", "Показывать события рядом", locationEnabled, onLocationEnabledChange)
         MeroDividerLine()
+        AccountControls(viewModel)
         Spacer(Modifier.height(24.dp))
         Box(Modifier.align(Alignment.CenterHorizontally)) {
             MeroTextButton("Выйти из аккаунта", onLogout, MeroColors.Danger)

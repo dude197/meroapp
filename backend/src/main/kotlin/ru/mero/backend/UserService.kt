@@ -78,6 +78,10 @@ class UserService(
         if (!valid) unauthorized("Пароль указан неверно")
         val now = Instant.now()
         reviewService.deleteAllForUser(id)
+        LoginAttempts.deleteWhere { LoginAttempts.phone eq user[Users.phone] }
+        Reports.deleteWhere { Reports.fromUserId eq id }
+        Messages.deleteWhere { Messages.senderId eq id }
+        ConversationParticipants.deleteWhere { ConversationParticipants.userId eq id }
         Favorites.deleteWhere { Favorites.userId eq id }
         WaitlistEntries.deleteWhere { WaitlistEntries.userId eq id }
         EventReminders.deleteWhere { EventReminders.userId eq id }
@@ -91,6 +95,8 @@ class UserService(
             it[phone] = "del${UUID.randomUUID().toString().replace("-", "").take(16)}"
             it[passwordHash] = UUID.randomUUID().toString()
             it[email] = null
+            it[consentVersion] = null
+            it[consentAt] = null
             it[firstName] = "Удалённый"
             it[lastName] = "пользователь"
             it[avatar] = "user-male-circle--v2"

@@ -67,9 +67,10 @@ class MeroApi(private val baseUrl: String = BuildConfig.API_BASE_URL) {
         lastName: String,
         city: String?,
         age: Int?,
+        consentVersion: String? = null,
     ): AuthResponse = post(
         "/auth/register",
-        RegisterRequest(phone, password, firstName, lastName, city, age),
+        RegisterRequest(phone, password, firstName, lastName, city, age, consentVersion),
     )
 
     suspend fun events(token: String): List<Event> = client.get("$baseUrl/events") {
@@ -178,6 +179,41 @@ class MeroApi(private val baseUrl: String = BuildConfig.API_BASE_URL) {
             contentType(ContentType.Application.Json)
             setBody(event)
         }.parse()
+
+    suspend fun deleteAccount(token: String, password: String) {
+        client.delete("$baseUrl/users/me") {
+            bearer(token)
+            contentType(ContentType.Application.Json)
+            setBody(mapOf("password" to password))
+        }.parse<Unit>()
+    }
+
+    suspend fun report(token: String, messageId: String, reason: String) {
+        client.post("$baseUrl/reports") {
+            bearer(token)
+            contentType(ContentType.Application.Json)
+            setBody(mapOf("onMessageId" to messageId, "reason" to reason))
+        }.parse<Unit>()
+    }
+
+    suspend fun reports(token: String): List<app.mero.model.Report> =
+        client.get("$baseUrl/admin/reports?isResolved=false") { bearer(token) }.parse()
+
+    suspend fun resolve(token: String, report: app.mero.model.Report, hide: Boolean) {
+        if (hide) {
+            val msg = requireNotNull(report.message)
+            client.patch("$baseUrl/chats/${msg.chatId}/messages/${msg.id}/moderation") {
+                bearer(token)
+                contentType(ContentType.Application.Json)
+                setBody(mapOf("reason" to "Нарушение правил Mero"))
+            }.parse<Unit>()
+        }
+        client.patch("$baseUrl/admin/reports/${report.id}") {
+            bearer(token)
+            contentType(ContentType.Application.Json)
+            setBody(mapOf("isResolved" to true))
+        }.parse<Unit>()
+    }
 
     fun close() = client.close()
 }

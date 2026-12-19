@@ -154,6 +154,7 @@ fun EventListScreen(
 fun ProfileScreen(
     state: MeroUiState,
     onSettings: () -> Unit,
+    onAdmin: () -> Unit,
     onNotifications: () -> Unit,
     onMyEvents: () -> Unit,
     onMap: () -> Unit,
@@ -191,6 +192,7 @@ fun ProfileScreen(
         ProfileRow(R.drawable.ic_event, "Мои события", onMyEvents)
         ProfileRow(R.drawable.ic_favorite, "Избранное", onFavorites)
         ProfileRow(R.drawable.ic_notification, "Уведомления", onNotifications, state.notifications.count { !it.isRead })
+        if (user.role in adminRoles) ProfileRow(R.drawable.ic_people, "Управление", onAdmin)
         ProfileRow(R.drawable.ic_settings, "Настройки", onSettings)
         if (interests.isNotEmpty()) {
             Spacer(Modifier.height(16.dp))
@@ -325,7 +327,7 @@ fun NotificationsScreen(
 }
 
 @Composable
-private fun ScreenHeader(title: String, onBack: () -> Unit) {
+internal fun ScreenHeader(title: String, onBack: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = onBack) {
             Icon(painterResource(R.drawable.ic_back), "Назад", tint = MeroColors.Text)
@@ -334,7 +336,7 @@ private fun ScreenHeader(title: String, onBack: () -> Unit) {
     }
 }
 
-private fun roleTitle(role: String): String = when (role) {
+internal fun roleTitle(role: String): String = when (role) {
     "superAdmin" -> "Главный администратор"
     "admin" -> "Администратор"
     "moderator" -> "Модератор"

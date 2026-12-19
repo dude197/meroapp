@@ -17,7 +17,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.mero.ui.theme.MeroColors
 
-private enum class ProfileDestination { NONE, MY_EVENTS, NOTIFICATIONS, SETTINGS }
+private enum class ProfileDestination { NONE, MY_EVENTS, NOTIFICATIONS, SETTINGS, ADMIN }
 
 @Composable
 fun MeroApp(viewModel: MeroViewModel = viewModel()) {
@@ -133,6 +133,9 @@ private fun MainContent(viewModel: MeroViewModel, state: MeroUiState) {
                 onBack = { profileDestination = ProfileDestination.NONE },
                 modifier = Modifier.padding(padding),
             )
+            profileDestination == ProfileDestination.ADMIN && state.user?.role in adminRoles -> AdminScreen(
+                viewModel, state, { profileDestination = ProfileDestination.NONE }, Modifier.padding(padding)
+            )
             profileDestination == ProfileDestination.SETTINGS -> SettingsScreen(
                 vectorEnabled = vectorEnabled,
                 onVectorEnabledChange = {
@@ -192,6 +195,7 @@ private fun MainContent(viewModel: MeroViewModel, state: MeroUiState) {
                 onFavorites = { tab = MeroTab.FAVORITES },
                 onChats = { tab = MeroTab.CHATS },
                 onLogout = { confirmLogout = true },
+                onAdmin = { profileDestination = ProfileDestination.ADMIN },
                 onSettings = { profileDestination = ProfileDestination.SETTINGS },
                 onNotifications = {
                     viewModel.refreshNotifications()

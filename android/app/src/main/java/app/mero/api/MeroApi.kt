@@ -20,6 +20,7 @@ import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.request.delete
 import io.ktor.client.request.get
 import io.ktor.client.request.header
+import io.ktor.client.request.patch
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.HttpResponse
@@ -150,6 +151,33 @@ class MeroApi(private val baseUrl: String = BuildConfig.API_BASE_URL) {
         }
         return body()
     }
+
+    suspend fun adminUsers(token: String): List<User> =
+        client.get("$baseUrl/admin/users") { bearer(token) }.parse()
+
+    suspend fun adminEvents(token: String): List<Event> =
+        client.get("$baseUrl/admin/events") { bearer(token) }.parse()
+
+    suspend fun setBanned(token: String, id: String, banned: Boolean): User =
+        client.patch("$baseUrl/admin/users/$id/status") {
+            bearer(token)
+            contentType(ContentType.Application.Json)
+            setBody(mapOf("isBanned" to banned))
+        }.parse()
+
+    suspend fun moderateEvent(token: String, id: String, status: String): Event =
+        client.patch("$baseUrl/admin/events/$id/moderation") {
+            bearer(token)
+            contentType(ContentType.Application.Json)
+            setBody(mapOf("status" to status))
+        }.parse()
+
+    suspend fun createEvent(token: String, event: app.mero.model.NewEvent): Event =
+        client.post("$baseUrl/events") {
+            bearer(token)
+            contentType(ContentType.Application.Json)
+            setBody(event)
+        }.parse()
 
     fun close() = client.close()
 }

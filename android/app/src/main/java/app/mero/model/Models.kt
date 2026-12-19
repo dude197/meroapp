@@ -30,6 +30,12 @@ data class User(
 data class AuthResponse(val user: User, val token: String, val expiresIn: Long)
 
 @Serializable
+data class NewEvent(
+    val title: String, val description: String, val city: String, val address: String,
+    val lat: Double, val lng: Double, val startAt: String, val isFree: Boolean, val price: Double?,
+)
+
+@Serializable
 data class Event(
     val id: String,
     val title: String,

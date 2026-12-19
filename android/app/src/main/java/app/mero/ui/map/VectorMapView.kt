@@ -61,6 +61,7 @@ internal class VectorMapView(
     private fun installLayers(loaded: Style) {
         if (disposed) return
         style = loaded
+        loaded.addTransit(context)
         reportArea()
         loaded.addSource(GeoJsonSource("position"))
         loaded.addLayer(CircleLayer("position", "position").withProperties(
@@ -69,7 +70,7 @@ internal class VectorMapView(
         loaded.addSource(GeoJsonSource("events"))
         loaded.addLayer(SymbolLayer("pins", "events").withProperties(
             iconImage(get("sprite")), iconAnchor("bottom"), iconOffset(arrayOf(0f, 4f)),
-            iconAllowOverlap(true), iconIgnorePlacement(true),
+            iconAllowOverlap(true), iconIgnorePlacement(false),
         ))
         updatePosition()
         refreshPins()

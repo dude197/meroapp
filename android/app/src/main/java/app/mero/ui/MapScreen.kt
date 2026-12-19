@@ -378,6 +378,7 @@ fun MapScreen(
                 }
                 overlay.onEmptyTap = { callout.hide() }
                 callout.onOpen = onSelect
+                map.overlays.add(app.mero.ui.map.TransitOverlay(viewContext))
                 overlay.attach(map)
                 map.setOnTouchListener { _, motionEvent ->
                     when (motionEvent.action) {

@@ -112,6 +112,15 @@ class MeroViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun session() = checkNotNull(_state.value.token)
+    internal suspend fun adminUsers() = api.adminUsers(session())
+    internal suspend fun adminEvents() = api.adminEvents(session())
+    internal suspend fun setBanned(id: String, banned: Boolean) = api.setBanned(session(), id, banned)
+    internal suspend fun moderateEvent(id: String, status: String) =
+        api.moderateEvent(session(), id, status).also { refreshEvents() }
+    internal suspend fun publish(event: app.mero.model.NewEvent) =
+        api.createEvent(session(), event).also { refreshEvents() }
+
     fun refreshEvents() {
         val token = _state.value.token ?: return
         val version = sessionVersion

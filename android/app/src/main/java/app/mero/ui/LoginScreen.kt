@@ -33,6 +33,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import android.widget.Toast
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -252,12 +255,26 @@ internal fun PasswordField(
     label: String = "Пароль",
 ) {
     var visible by remember { mutableStateOf(false) }
+    val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
     OutlinedTextField(
         value = value,
         onValueChange = onChange,
         label = { Text(label) },
         trailingIcon = {
-            IconButton(onClick = { visible = !visible }) {
+            if (value.isEmpty()) {
+                MeroTextButton("Вставить", {
+                    val text = clipboard.getText()?.text?.trimEnd('\r', '\n')
+                    when {
+                        text.isNullOrEmpty() -> Toast.makeText(context, "В буфере Android нет текста", Toast.LENGTH_SHORT).show()
+                        '\n' in text || '\r' in text -> Toast.makeText(context, "Скопируйте только пароль в одну строку", Toast.LENGTH_SHORT).show()
+                        else -> {
+                            visible = false
+                            onChange(text)
+                        }
+                    }
+                }, MeroColors.Event)
+            } else IconButton(onClick = { visible = !visible }) {
                 Icon(painterResource(if (visible) R.drawable.ic_eye_off else R.drawable.ic_eye),
                     if (visible) "Скрыть пароль" else "Показать пароль",
                     tint = if (visible) MeroColors.Event else MeroColors.SecondaryText)

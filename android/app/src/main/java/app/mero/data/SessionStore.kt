@@ -1,6 +1,7 @@
 package app.mero.data
 
 import android.content.Context
+import app.mero.BuildConfig
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import app.mero.model.User
@@ -14,7 +15,7 @@ class SessionStore(context: Context) {
     private val settings = context.getSharedPreferences("mero_settings", Context.MODE_PRIVATE)
     private val preferences = EncryptedSharedPreferences.create(
         context,
-        "mero_session",
+        if (BuildConfig.DEBUG && BuildConfig.API_BASE_URL.startsWith("https://")) "mero_session_server" else "mero_session",
         MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build(),
         EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
         EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,

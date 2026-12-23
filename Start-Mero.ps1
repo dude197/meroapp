@@ -1,7 +1,8 @@
 param(
     [string]$Avd = 'Pixel_9a',
     [ValidateRange(320,2160)][int]$Height = 960,
-    [switch]$StopEmulator
+    [switch]$StopEmulator,
+    [switch]$Server
 )
 $ErrorActionPreference = 'Stop'
 $sdk = $env:ANDROID_HOME
@@ -113,12 +114,12 @@ if ($StopEmulator) {
 }
 $viewer = Get-MeroViewer
 $backend = Join-Path $PSScriptRoot 'backend'
-if (!(Test-MeroBackend)) {
+if (!$Server -and !(Test-MeroBackend)) {
     Write-Host 'Starting Mero backend...'
     $log = Join-Path $backend 'build\launcher'
     New-Item -ItemType Directory -Force -Path $log | Out-Null
     $env:PORT = '8080'
-    $server = Start-Process -FilePath $env:ComSpec -ArgumentList '/d /c gradlew.bat run --console=plain' `
+    $backendProcess = Start-Process -FilePath $env:ComSpec -ArgumentList '/d /c gradlew.bat run --console=plain' `
         -WorkingDirectory $backend -WindowStyle Hidden -PassThru `
         -RedirectStandardOutput "$log\server.log" -RedirectStandardError "$log\error.log"
 }
@@ -129,19 +130,21 @@ if (!(Find-MeroDevice)) {
 
 Push-Location (Join-Path $PSScriptRoot 'android')
 try {
-    & .\gradlew.bat assembleDebug '-PAPI_BASE_URL=http://10.0.2.2:8080/api/v1' -q
+    $api = if ($Server) { 'https://mero.171-22-238-106.sslip.io/api/v1' } else { 'http://10.0.2.2:8080/api/v1' }
+    Write-Host "Mero API: $api"
+    & .\gradlew.bat assembleDebug "-PAPI_BASE_URL=$api" -q
     if ($LASTEXITCODE) { throw 'Android build failed.' }
     $deadline = (Get-Date).AddMinutes(4)
     do {
-        $ready = Test-MeroBackend
-        if (!$ready -and $server -and $server.HasExited) { throw "Backend stopped. Check $log" }
+        $ready = $Server -or (Test-MeroBackend)
+        if (!$ready -and $backendProcess -and $backendProcess.HasExited) { throw "Backend stopped. Check $log" }
         $device = Find-MeroDevice
         if (!$device -and $androidProcess -and $androidProcess.HasExited) { throw "Emulator stopped: $Avd" }
         if ($ready -and $device -and ((Read-MeroAdb $device 'shell getprop sys.boot_completed') -eq '1')) { break }
         if ((Get-Date) -gt $deadline) { throw "Startup timed out. Backend ready: $ready. Device: $device" }
         Start-Sleep -Seconds 2
     } while ($true)
-    Write-Host "Mero backend and $Avd ($device) ready."
+    Write-Host "$Avd ($device) ready."
     & $adb -s $device install -r 'app\build\outputs\apk\debug\app-debug.apk'
     if ($LASTEXITCODE) { throw 'APK installation failed.' }
     & $adb -s $device shell input keyevent KEYCODE_WAKEUP

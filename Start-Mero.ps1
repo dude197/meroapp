@@ -1,4 +1,8 @@
-param([string]$Avd = 'Pixel_9a')
+param(
+    [string]$Avd = 'Pixel_9a',
+    [ValidateRange(320,2160)][int]$Height = 960,
+    [switch]$StopEmulator
+)
 $ErrorActionPreference = 'Stop'
 $sdk = $env:ANDROID_HOME
 if (!$sdk) { $sdk = $env:ANDROID_SDK_ROOT }
@@ -8,6 +12,63 @@ $emulator = Join-Path $sdk 'emulator\emulator.exe'
 $jbr = "$env:ProgramFiles\Android\Android Studio\jbr"
 if (Test-Path "$jbr\bin\java.exe") { $env:JAVA_HOME = $jbr }
 
+function Get-MeroViewer {
+    $tools = Join-Path $env:LOCALAPPDATA 'Mero\tools'
+    $viewer = Join-Path $tools 'scrcpy-win64-v5.2\scrcpy.exe'
+    if (!(Test-Path -LiteralPath $viewer)) {
+        Write-Host 'Downloading scrcpy 5.2 for the compact phone window...'
+        $ProgressPreference = 'SilentlyContinue'
+        New-Item -ItemType Directory -Force -Path $tools | Out-Null
+        $zip = Join-Path $tools 'scrcpy-5.2.zip'
+        Invoke-WebRequest -UseBasicParsing -Uri 'https://github.com/Genymobile/scrcpy/releases/download/v5.2/scrcpy-win64-v5.2.zip' -OutFile $zip
+        if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne 'f5f70ed1f7fa09577f1b6d79743623bfd52f325c5e4d3c37eec6771d8234e0fa') {
+            throw 'Invalid scrcpy archive checksum.'
+        }
+        Expand-Archive -LiteralPath $zip -DestinationPath $tools -Force
+    }
+    return $viewer
+}
+
+function Show-MeroPhone([string]$serial) {
+    $title = "Mero-$serial"
+    $existing = Get-Process -Name scrcpy -ErrorAction SilentlyContinue |
+        Where-Object { $_.MainWindowTitle -eq $title }
+    if ($existing) {
+        (New-Object -ComObject WScript.Shell).AppActivate($title) | Out-Null
+        return
+    }
+    # scrcpy uses physical pixels, while Windows PowerShell normally sees scaled dimensions.
+    if (!('MeroDisplay' -as [type])) {
+        Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class MeroDisplay {
+    [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
+}
+'@
+    }
+    $previous = [MeroDisplay]::SetThreadDpiAwarenessContext([IntPtr](-4))
+    try {
+        Add-Type -AssemblyName System.Windows.Forms
+        $area = [Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+        $h = [Math]::Min($Height, [int]($area.Height * 0.82))
+    } finally {
+        [void][MeroDisplay]::SetThreadDpiAwarenessContext($previous)
+    }
+    $env:ADB = $adb
+    $options = @("--serial=$serial", "--window-title=$title", "--window-height=$h",
+        '--max-size=1440', '--max-fps=60', '--no-audio', '--mouse=sdk', '--stay-awake')
+    $viewerLog = Join-Path $env:LOCALAPPDATA "Mero\$title.log"
+    $phone = Start-Process -FilePath $viewer -ArgumentList $options -PassThru -WindowStyle Hidden -RedirectStandardError $viewerLog
+    for ($i = 0; $i -lt 60; $i++) {
+        Start-Sleep -Milliseconds 250
+        $phone.Refresh()
+        if ($phone.HasExited) { throw "Phone window failed. Check $viewerLog" }
+        if ($phone.MainWindowHandle -ne 0) { return }
+    }
+    throw "Phone window timed out. Check $viewerLog"
+}
+
 function Test-MeroBackend {
     try {
         $health = Invoke-RestMethod 'http://127.0.0.1:8080/health' -TimeoutSec 3
@@ -16,17 +77,41 @@ function Test-MeroBackend {
     return ($health.status -eq 'ok' -and $health.database -eq 'ok')
 }
 
+function Read-MeroAdb([string]$serial, [string]$command) {
+    # A stalled guest can leave both "emu avd name" and getprop blocked.
+    $info = New-Object System.Diagnostics.ProcessStartInfo
+    $info.FileName = $adb
+    $info.Arguments = "-s $serial $command"
+    $info.UseShellExecute = $false
+    $info.CreateNoWindow = $true
+    $info.RedirectStandardOutput = $true
+    $client = [Diagnostics.Process]::Start($info)
+    try {
+        if (!$client.WaitForExit(5000)) {
+            $client.Kill()
+            throw "$serial stopped responding to ADB. Restart the emulator and try again."
+        }
+        if (!$client.ExitCode) { $client.StandardOutput.ReadLine() }
+    } finally { $client.Dispose() }
+}
+
 function Find-MeroDevice {
     foreach ($line in (& $adb devices)) {
         if ($line -match '^(emulator-\d+)\s+device\b') {
             $id = $Matches[1]
-            if ((& $adb -s $id emu avd name | Select-Object -First 1) -eq $Avd) { return $id }
+            if ((Read-MeroAdb $id 'emu avd name') -eq $Avd) { return $id }
         }
     }
 }
 
 if (!(Test-Path $adb) -or !(Test-Path $emulator)) { throw "Android SDK not found: $sdk" }
 if ($Avd -notin (& $emulator -list-avds)) { throw "AVD not found: $Avd" }
+if ($StopEmulator) {
+    $device = Find-MeroDevice
+    if ($device) { & $adb -s $device emu kill }
+    return
+}
+$viewer = Get-MeroViewer
 $backend = Join-Path $PSScriptRoot 'backend'
 if (!(Test-MeroBackend)) {
     Write-Host 'Starting Mero backend...'
@@ -39,7 +124,7 @@ if (!(Test-MeroBackend)) {
 }
 if (!(Find-MeroDevice)) {
     Write-Host "Starting $Avd..."
-    Start-Process -FilePath $emulator -ArgumentList '-avd', $Avd
+    $androidProcess = Start-Process -FilePath $emulator -ArgumentList '-avd', $Avd, '-qt-hide-window', '-no-snapshot', '-no-boot-anim', '-gpu', 'host', '-feature', '-Vulkan' -WindowStyle Hidden -PassThru
 }
 
 Push-Location (Join-Path $PSScriptRoot 'android')
@@ -51,15 +136,20 @@ try {
         $ready = Test-MeroBackend
         if (!$ready -and $server -and $server.HasExited) { throw "Backend stopped. Check $log" }
         $device = Find-MeroDevice
-        if ($ready -and $device -and ((& $adb -s $device shell getprop sys.boot_completed) -eq '1')) { break }
+        if (!$device -and $androidProcess -and $androidProcess.HasExited) { throw "Emulator stopped: $Avd" }
+        if ($ready -and $device -and ((Read-MeroAdb $device 'shell getprop sys.boot_completed') -eq '1')) { break }
         if ((Get-Date) -gt $deadline) { throw "Startup timed out. Backend ready: $ready. Device: $device" }
         Start-Sleep -Seconds 2
     } while ($true)
     Write-Host "Mero backend and $Avd ($device) ready."
     & $adb -s $device install -r 'app\build\outputs\apk\debug\app-debug.apk'
     if ($LASTEXITCODE) { throw 'APK installation failed.' }
-    & $adb -s $device shell am start -W -n app.mero/.MainActivity
+    & $adb -s $device shell input keyevent KEYCODE_WAKEUP
+    & $adb -s $device shell wm dismiss-keyguard
+    & $adb -s $device shell am start -S --display 0 -n app.mero/.MainActivity
     if ($LASTEXITCODE) { throw 'Mero launch failed.' }
+    Show-MeroPhone $device
+    Write-Host 'Close the phone window to disconnect. Run Start-Mero.cmd -StopEmulator to shut down Android.'
 } finally {
     Pop-Location
 }

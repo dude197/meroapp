@@ -21,6 +21,7 @@ import org.maplibre.android.style.layers.CircleLayer
 import org.maplibre.android.style.layers.PropertyFactory.*
 import org.maplibre.android.style.layers.SymbolLayer
 import org.maplibre.android.style.sources.GeoJsonSource
+import org.maplibre.android.tile.TileOperation
 import org.maplibre.geojson.Feature
 import org.maplibre.geojson.FeatureCollection
 import org.maplibre.geojson.Point as GeoPointJson
@@ -33,6 +34,7 @@ internal class VectorMapView(
     private val owner: LifecycleOwner,
     center: GeoPoint,
     zoom: Double,
+    onBasemapFailure: () -> Unit,
     onGesture: () -> Unit,
     private val onViewport: (MapArea) -> Unit,
     onCamera: (Double, Double, Double) -> Unit,
@@ -47,6 +49,11 @@ internal class VectorMapView(
     private var started = false
     private var resumed = false
     private var disposed = false
+    private var tileErrors = 0
+    private var hasBasemap = false
+    private val startupTimeout = Runnable {
+        if (!disposed && resumed && !hasBasemap) onBasemapFailure()
+    }
     private var inset = 0
     private val surface: MapView
     private val markers = EventsOverlay(context)
@@ -129,6 +136,20 @@ internal class VectorMapView(
             onGesture()
             map?.let { it.animateCamera(CameraUpdateFactory.newLatLngZoom(point.latLng(), (it.cameraPosition.zoom + 2).coerceAtMost(19.0 - offset))) }
         }
+        // The style and local event pins can render even when the street tiles never arrive.
+        surface.addOnTileActionListener { action, _, _, _, _, _, source ->
+            if (source != "openmaptiles" || disposed) return@addOnTileActionListener
+            when (action) {
+                TileOperation.EndParse -> {
+                    hasBasemap = true
+                    removeCallbacks(startupTimeout)
+                    tileErrors = 0
+                }
+                TileOperation.Error -> if (++tileErrors == 3) onBasemapFailure()
+                else -> Unit
+            }
+        }
+        surface.addOnDidFailLoadingMapListener { if (!disposed) onBasemapFailure() }
         surface.onCreate(null)
         surface.getMapAsync { controller ->
             if (disposed) return@getMapAsync
@@ -214,9 +235,11 @@ internal class VectorMapView(
     override fun onResume(owner: LifecycleOwner) {
         surface.onResume()
         resumed = true
+        if (!hasBasemap) postDelayed(startupTimeout, 9000L)
     }
 
     override fun onPause(owner: LifecycleOwner) {
+        removeCallbacks(startupTimeout)
         surface.onPause()
         resumed = false
     }
@@ -231,6 +254,7 @@ internal class VectorMapView(
     fun dispose() {
         if (disposed) return
         disposed = true
+        removeCallbacks(startupTimeout)
         owner.lifecycle.removeObserver(this)
         if (resumed) onPause(owner)
         if (started) onStop(owner)

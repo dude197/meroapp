@@ -132,8 +132,10 @@ fun MapScreen(
     var cameraZoom by rememberSaveable { mutableStateOf(13.0) }
     var mapView by remember { mutableStateOf<MapView?>(null) }
     var vectorView by remember { mutableStateOf<VectorMapView?>(null) }
+    var vectorFailed by rememberSaveable(vectorEnabled) { mutableStateOf(false) }
+    val useVector = vectorEnabled && !vectorFailed
     fun moveCamera(point: GeoPoint) {
-        if (vectorEnabled) vectorView?.moveTo(point) else mapView?.controller?.animateTo(point)
+        if (useVector) vectorView?.moveTo(point) else mapView?.controller?.animateTo(point)
     }
     var followLocation by rememberSaveable { mutableStateOf(true) }
     var panel by rememberSaveable { mutableStateOf(PanelLevel.Pill) }
@@ -272,8 +274,8 @@ fun MapScreen(
             locationController.stop()
         }
     }
-    LaunchedEffect(vectorEnabled) {
-        if (!vectorEnabled) useOsmFallback = withContext(Dispatchers.IO) { cartoRequiresApiKey() }
+    LaunchedEffect(useVector, online) {
+        if (!useVector && online) useOsmFallback = withContext(Dispatchers.IO) { cartoRequiresApiKey() }
     }
     DisposableEffect(context) {
         val manager = context.getSystemService(ConnectivityManager::class.java)
@@ -298,11 +300,12 @@ fun MapScreen(
         val panelHeight = panelHeight(panel, maxHeight)
         val bottomPanelHeight = with(androidx.compose.ui.platform.LocalDensity.current) { panelHeight.roundToPx() }
         val compact = panel == PanelLevel.Pill
-        if (vectorEnabled) AndroidView(
+        if (useVector) AndroidView(
             modifier = Modifier.fillMaxSize().onSizeChanged { vectorView?.post { vectorView?.reportArea() } },
             factory = { viewContext ->
                 VectorMapView(
                     viewContext, lifecycleOwner, GeoPoint(cameraLat, cameraLng), cameraZoom,
+                    onBasemapFailure = { vectorFailed = true },
                     onGesture = { followLocation = false },
                     onViewport = { area = it },
                     onCamera = { lat, lng, zoom ->
@@ -315,7 +318,7 @@ fun MapScreen(
                 ).also { vectorView = it }
             },
             update = { it.update(filtered, liveIds, topOverlayHeight, bottomPanelHeight, displayedLocation, locationAvailable != true) },
-            onRelease = { it.dispose() },
+            onRelease = { it.dispose(); vectorView = null },
         ) else AndroidView(
             modifier = Modifier.fillMaxSize().onSizeChanged { mapView?.let { map -> map.post { reportArea(map) } } },
             factory = { viewContext ->

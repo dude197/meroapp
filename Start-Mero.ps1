@@ -78,7 +78,7 @@ function Test-MeroBackend {
     return ($health.status -eq 'ok' -and $health.database -eq 'ok')
 }
 
-function Read-MeroAdb([string]$serial, [string]$command) {
+function Read-MeroAdb([string]$serial, [string]$command, [switch]$AllowTimeout) {
     # A stalled guest can leave both "emu avd name" and getprop blocked.
     $info = New-Object System.Diagnostics.ProcessStartInfo
     $info.FileName = $adb
@@ -90,10 +90,24 @@ function Read-MeroAdb([string]$serial, [string]$command) {
     try {
         if (!$client.WaitForExit(5000)) {
             $client.Kill()
+            if ($AllowTimeout) { return }
             throw "$serial stopped responding to ADB. Restart the emulator and try again."
         }
         if (!$client.ExitCode) { $client.StandardOutput.ReadLine() }
     } finally { $client.Dispose() }
+}
+
+function Get-MeroAndroidState([string]$serial) {
+    # sys.boot_completed stays set even if Android's system_server crashes.
+    if (!$serial -or (Read-MeroAdb $serial 'shell getprop sys.boot_completed' -AllowTimeout) -ne '1') { return 'Starting' }
+    $package = Read-MeroAdb $serial 'shell service check package' -AllowTimeout
+    $activity = Read-MeroAdb $serial 'shell service check activity' -AllowTimeout
+    if ($package -eq 'Service package: not found' -and $activity -eq 'Service activity: not found') {
+        return 'ServicesMissing'
+    }
+    if ($package -eq 'Service package: found' -and $activity -eq 'Service activity: found' -and
+        (Read-MeroAdb $serial 'shell cmd package path android' -AllowTimeout) -like 'package:*') { return 'Ready' }
+    return 'Starting'
 }
 
 function Find-MeroDevice {
@@ -123,10 +137,11 @@ if (!$Server -and !(Test-MeroBackend)) {
         -WorkingDirectory $backend -WindowStyle Hidden -PassThru `
         -RedirectStandardOutput "$log\server.log" -RedirectStandardError "$log\error.log"
 }
-if (!(Find-MeroDevice)) {
+function Start-MeroEmulator {
     Write-Host "Starting $Avd..."
-    $androidProcess = Start-Process -FilePath $emulator -ArgumentList '-avd', $Avd, '-qt-hide-window', '-no-snapshot', '-no-boot-anim', '-gpu', 'host', '-feature', '-Vulkan' -WindowStyle Hidden -PassThru
+    Start-Process -FilePath $emulator -ArgumentList '-avd', $Avd, '-qt-hide-window', '-no-snapshot', '-no-boot-anim', '-gpu', 'host', '-feature', '-Vulkan' -WindowStyle Hidden -PassThru
 }
+if (!(Find-MeroDevice)) { $androidProcess = Start-MeroEmulator }
 
 Push-Location (Join-Path $PSScriptRoot 'android')
 try {
@@ -135,18 +150,39 @@ try {
     & .\gradlew.bat assembleDebug "-PAPI_BASE_URL=$api" -q
     if ($LASTEXITCODE) { throw 'Android build failed.' }
     $deadline = (Get-Date).AddMinutes(4)
+    $missingSince = $null
+    $installAttempts = 0
+    $restarted = $false
+    Write-Host 'Waiting for Android package and activity services...'
     do {
         $ready = $Server -or (Test-MeroBackend)
         if (!$ready -and $backendProcess -and $backendProcess.HasExited) { throw "Backend stopped. Check $log" }
         $device = Find-MeroDevice
         if (!$device -and $androidProcess -and $androidProcess.HasExited) { throw "Emulator stopped: $Avd" }
-        if ($ready -and $device -and ((Read-MeroAdb $device 'shell getprop sys.boot_completed') -eq '1')) { break }
-        if ((Get-Date) -gt $deadline) { throw "Startup timed out. Backend ready: $ready. Device: $device" }
+        if ((Get-Date) -gt $deadline) { throw "Startup timed out. Backend ready: $ready. Check Android services on $Avd." }
+        $state = Get-MeroAndroidState $device
+        if ($state -ne 'ServicesMissing') { $missingSince = $null }
+        if ($state -eq 'ServicesMissing' -and !$restarted) {
+            if (!$missingSince) { $missingSince = Get-Date }
+            if ((Get-Date) -ge $missingSince.AddSeconds(30)) {
+                Write-Host "Android system services stopped. Restarting $Avd once..."
+                & $adb -s $device emu kill
+                if ($LASTEXITCODE) { throw "Could not stop $Avd." }
+                Start-Sleep -Seconds 5
+                $androidProcess = Start-MeroEmulator
+                $restarted = $true
+                $deadline = (Get-Date).AddMinutes(4)
+            }
+        } elseif ($ready -and $state -eq 'Ready') {
+            $installAttempts++
+            & $adb -s $device install -r 'app\build\outputs\apk\debug\app-debug.apk'
+            if (!$LASTEXITCODE) { break }
+            if ($installAttempts -ge 3 -or (Get-MeroAndroidState $device) -eq 'Ready') { throw 'APK installation failed.' }
+            Write-Host 'Android services disconnected during installation. Waiting to retry...'
+        }
         Start-Sleep -Seconds 2
     } while ($true)
     Write-Host "$Avd ($device) ready."
-    & $adb -s $device install -r 'app\build\outputs\apk\debug\app-debug.apk'
-    if ($LASTEXITCODE) { throw 'APK installation failed.' }
     & $adb -s $device shell input keyevent KEYCODE_WAKEUP
     & $adb -s $device shell wm dismiss-keyguard
     & $adb -s $device shell am start -S --display 0 -n app.mero/.MainActivity
